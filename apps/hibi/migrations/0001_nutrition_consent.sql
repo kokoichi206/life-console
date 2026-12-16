@@ -1,0 +1,1 @@
+ALTER TABLE `members` ADD `consent` integer DEFAULT false NOT NULL;

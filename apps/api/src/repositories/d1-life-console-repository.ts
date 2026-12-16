@@ -326,7 +326,7 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
   }
 
   async restoreMeal(id: string): Promise<Result<void, AppError>> {
-    const result = await safeTry(() => this.#database.update(meals).set({ deletedAt: null }).where(and(eq(meals.id, id), isNotNull(meals.deletedAt))).run());
+    const result = await safeTry(() => this.#database.update(meals).set({ deletedAt: null, restored: true }).where(and(eq(meals.id, id), isNotNull(meals.deletedAt))).run());
     if (!result.ok) return err(appError.storage(result.error));
     return result.value.meta.changes > 0 ? ok(undefined) : err(appError.notFound("元に戻せる食事記録が見つかりません。"));
   }

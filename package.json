@@ -8,7 +8,7 @@
     "node": "^26.13.1"
   },
   "scripts": {
-    "build": "pnpm --filter @life-console/web build && pnpm --filter @life-console/api build && pnpm --filter @life-console/runner build",
+    "build": "pnpm --filter @life-console/web build && pnpm --filter @life-console/api build && pnpm --filter @life-console/runner build && pnpm --filter @life-console/hibi build",
     "dev": "concurrently --kill-others-on-fail --names api,web --prefix-colors cyan,magenta \"pnpm dev:api\" \"pnpm --filter @life-console/web dev\"",
     "dev:api": "pnpm --filter @life-console/api dev",
     "dev:runner": "pnpm --filter @life-console/runner dev",
@@ -26,7 +26,8 @@
     "pr:create": "pnpm harness:check && gh pr create",
     "migrations:check": "pnpm --filter @life-console/db migrations:check",
     "check": "pnpm harness:check && pnpm skills:test && pnpm migrations:check && pnpm lint && pnpm knip && pnpm typecheck && pnpm test && pnpm build && pnpm storybook:build && pnpm storybook:test",
-    "skills:test": "uv run .agents/tests/test_life_console_read.py"
+    "skills:test": "uv run .agents/tests/test_life_console_read.py",
+    "dev:hibi": "pnpm --filter @life-console/hibi dev"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260901.1",

@@ -10,6 +10,8 @@
 - 体重・食事・運動の記録と振り返り
 - 収支・資産の管理
 
+承認制の健康アプリ [hibi](apps/hibi/README.md) は別の Worker で動作する。本人の食事と体重は Life Console から読み取る。
+
 ## 開発環境
 
 Node.js は [.node-version](.node-version)、pnpm は [package.json](package.json) の `packageManager` に指定したバージョンを使う。CI とデプロイも同じ Node.js 指定を参照する。初回は `pnpm install --frozen-lockfile`、検証は `pnpm check`。pnpm のバージョンを変更したときは `pnpm install` で lockfile の pnpm 本体の固定情報も更新し、差分をコミットする。健康読み取り skill のテストには Python 3.11 以降と uv を使う。

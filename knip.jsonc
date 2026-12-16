@@ -19,6 +19,10 @@
         "clients/android/**/build/**"
       ]
     },
+    "apps/hibi": {
+      // 検証専用の D1 と Worker を起動した後に e2e.sh から実行する。
+      "entry": ["e2e.mjs"]
+    },
     "apps/web": {
       "ignore": [
         // shadcn から取り込んだ部品を一式で保持するため、利用箇所の有無で削除しない。

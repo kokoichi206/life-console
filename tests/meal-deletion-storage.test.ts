@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { app } from "../apps/api/src/app";
+import { restoredMealIds } from "../apps/api/src/repositories/hibi-repository";
 import { createNutritionRepository } from "../apps/api/src/repositories/nutrition-repository";
 
 import { createJobStorage } from "./support/d1-storage";
@@ -20,6 +21,7 @@ describe("食事の削除と取り消し", () => {
       const settings = { APP_ENV: "local", PHOTO_UPLOAD_MODE: "worker", DB: binding };
       const nutrition = createNutritionRepository(binding);
       const original = database.prepare("SELECT * FROM meals WHERE id = 'duplicate'").get();
+      expect(await restoredMealIds(binding)).toEqual({ ok: true, value: new Set() });
       const originalEstimates = database.prepare("SELECT * FROM nutrition_estimates").all();
       const originalPhotos = database.prepare("SELECT * FROM meal_photos").all();
 
@@ -40,7 +42,8 @@ describe("食事の削除と取り消し", () => {
       expect(await repository.listMeals()).toMatchObject({ ok: true, value: [{ id: "keep" }] });
       const restored = await app.request("/api/v1/meals/duplicate/restore", { method: "POST" }, settings);
       expect(restored.status).toBe(200);
-      expect(database.prepare("SELECT * FROM meals WHERE id = 'duplicate'").get()).toEqual(original);
+      expect(database.prepare("SELECT * FROM meals WHERE id = 'duplicate'").get()).toEqual({ ...original, restored: 1 });
+      expect(await restoredMealIds(binding)).toEqual({ ok: true, value: new Set(["duplicate"]) });
       expect(await repository.listMeals()).toMatchObject({ ok: true, value: expect.arrayContaining([expect.objectContaining({ id: "keep" }), expect.objectContaining({ id: "duplicate" })]) });
       expect(await repository.listMealDayCounts({ from: "2026-11-13", to: "2026-11-13" })).toEqual({ ok: true, value: [{ occurredAt: "2026-11-13", count: 2 }] });
       expect(await nutrition.list()).toMatchObject({ ok: true, value: expect.arrayContaining([expect.objectContaining({ mealId: "duplicate", manualCaloriesKcal: 600, estimate: expect.objectContaining({ caloriesKcal: 650, proteinGrams: 30, fatGrams: 20, carbohydrateGrams: 80 }) })]) });

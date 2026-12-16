@@ -12,3 +12,4 @@ export * from "./connector-schedules";
 export * from "./agent-questions";
 export * from "./work-confirmations";
 export * from "./calendar";
+export { hibiSourceSchema, mealEstimateSchema } from "./hibi";
