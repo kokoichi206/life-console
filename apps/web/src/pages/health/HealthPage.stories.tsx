@@ -50,7 +50,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const recordedWeightsUrl = "/health?from=2026-08-31&to=2026-09-07";
+
 export const Recorded: Story = {
+  parameters: { initialUrl: recordedWeightsUrl },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole("button", { name: /^体重$/ })).toBeVisible();
     await expect(canvas.getByRole("group", { name: "表示期間" })).toBeVisible();
@@ -114,7 +117,10 @@ export const MealLayoutUrl: Story = {
 export const Dark: Story = { globals: { theme: "dark" } };
 export const ChartTooltipMobile: Story = {
   name: "狭い画面でも体重の詳細が切れない",
-  parameters: { msw: { handlers: handlers(weights.map((point) => point.id === "csv" ? { ...point, occurredAt: "2026-09-05T00:00:00+09:00" } : point)) } },
+  parameters: {
+    initialUrl: recordedWeightsUrl,
+    msw: { handlers: handlers(weights.map((point) => point.id === "csv" ? { ...point, occurredAt: "2026-09-05T00:00:00+09:00" } : point)) },
+  },
   decorators: [(Story) => <div className="max-w-90"><Story /></div>],
   play: async ({ canvas, userEvent }) => {
     const chart = await canvas.findByRole("img", { name: "体重の実測値と 7 日移動平均の推移" });
@@ -295,7 +301,7 @@ export const DragWeightPeriod: Story = {
 
 export const TapWeightDetails: Story = {
   name: "タップした体重を指を離してから読める",
-  parameters: { ...GoalOverview.parameters },
+  parameters: { ...GoalOverview.parameters, initialUrl: "/health?from=2026-06-01&to=2026-08-29" },
   play: async ({ canvas, userEvent }) => {
     const chart = await canvas.findByRole("img", { name: "体重の実測値と 7 日移動平均の推移" });
     chart.scrollIntoView({ block: "center" });
