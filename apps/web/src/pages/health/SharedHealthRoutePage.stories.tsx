@@ -60,7 +60,7 @@ export const ReadOnly: Story = {
     await userEvent.click(await canvas.findByRole("button", { name: /の食事を開く/ }));
     const screen = within(canvasElement.ownerDocument.body);
     const dialog = within(await screen.findByRole("dialog", { name: "食事の記録" }));
-    await expect(dialog.getByRole("button", { name: "カロリーを保存" })).toBeDisabled();
+    await expect(await dialog.findByRole("button", { name: "カロリーを保存" })).toBeDisabled();
     await expect(dialog.getByRole("button", { name: "栄養を解析" })).toBeDisabled();
     await expect(dialog.queryByRole("button", { name: "この食事を削除" })).not.toBeInTheDocument();
     await expect(dialog.getByRole("img", { name: "食事の写真 1" })).toHaveAttribute("src", `/api/v1/share/${token}/meal-photos/shared-photo/content`);
@@ -84,6 +84,6 @@ export const BackgroundBlur: Story = {
     await expect(dialog.getByRole("img", { name: "食事の写真 1" })).toHaveAttribute("src", `/api/v1/share/${token}/meal-photos/shared-photo/content?variant=blurred`);
     await userEvent.click(dialog.getByRole("switch", { name: "背景ぼかし" }));
     await expect(dialog.getByRole("img", { name: "食事の写真 1" })).toHaveAttribute("src", `/api/v1/share/${token}/meal-photos/shared-photo/content`);
-    await expect(dialog.getByRole("button", { name: "カロリーを保存" })).toBeDisabled();
+    await expect(await dialog.findByRole("button", { name: "カロリーを保存" })).toBeDisabled();
   },
 };
