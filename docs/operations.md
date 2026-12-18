@@ -16,7 +16,7 @@
 
 GitHub Environment の配置許可ブランチは `development` が `develop`、`production` が `main` のみとします。デプロイ用 API token は対象アカウントに絞り、Workers Scripts・D1・R2・Access Apps・Access Policies の編集権限を付けて環境別に発行します。配置用の編集 token は各 Environment に登録します。Terraform の環境別入力と PR 用の読み取り専用 token は Repository Secrets で管理します。
 
-同じリポジトリ内のブランチからの PR では、開発・本番の plan を取得し、変更資源と操作を環境ごとのコメントに表示します。push のたびに同じコメントを更新します。PR では apply や SQL migration は行いません。
+同じリポジトリ内のブランチからの PR では、開発・本番の plan を取得し、変更資源と操作を環境ごとのコメントに表示します。push のたびに同じコメントを更新します。PR では apply や SQL migration は行いません。同じ環境を対象にした複数の PR の plan は [GitHub Actions のキュー](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency) で順番に実行します。別の PR が待機中でも取り消さず、開発環境と本番環境は並行して検査できます。
 
 migration 後に配置が失敗すると、適用済みの migration は残ります。稼働中の Worker との互換性を保ってください。通常の変更は feature ブランチから `develop` へ取り込み、開発環境で確認後、`develop` → `main` の PR を merge commit でマージします。
 

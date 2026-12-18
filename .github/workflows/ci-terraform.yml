@@ -48,6 +48,10 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # 同じ R2 のロックを複数の PR で奪い合うと、競合直後の解放でロック情報を取得できない。
+    concurrency:
+      group: terraform-plan-${{ matrix.environment }}
+      queue: max
     permissions:
       contents: read
       pull-requests: write
