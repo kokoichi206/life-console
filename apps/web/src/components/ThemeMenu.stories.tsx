@@ -23,5 +23,7 @@ export const Selection: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "表示テーマ" }));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "端末に合わせる" }));
     await expect(localStorage.getItem("life-console-theme")).toBe("system");
+    // 設定の保存直後はフォーカス制御用の要素が残り、アクセシビリティ検査と競合する。
+    await waitFor(() => expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument());
   },
 };
