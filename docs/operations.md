@@ -24,6 +24,8 @@ migration 後に配置が失敗すると、適用済みの migration は残り�
 
 [Renovate の設定](../.github/renovate.json5)で、更新 PR の向き先を `develop` に固定する。通常の更新ブランチは日本時間の月曜 0:00〜4:00 に作成し、脆弱性アラートに基づく更新は通常のスケジュールを待たない。npm の workspace 依存は minor・patch 更新をまとめ、major 更新は個別に検証する。推奨 preset に含まれる、互換性上同時に更新するパッケージのグループは維持する。GitHub Actions、Terraform、Android の依存は、それぞれグループ化する。GitHub Actions の更新は、JDK など action の入力に指定する実行環境の更新とは分ける。
 
+Playwright は [pnpm の公開後の待機期間](https://pnpm.io/settings/dependency-resolution#minimumreleaseage) に合わせ、npm パッケージの公開から 1 日以上経過した版を候補にする。[Renovate が公開日時を取得できない MCR](https://docs.renovatebot.com/modules/datasource/docker/) のコンテナだけで更新が進まないように 2 件をまとめる。レビューでは Web の Playwright と CI イメージのバージョンが一致することを確認する。
+
 GitHub Actions のコミットは、[actions.lock](../.github/workflows/actions.lock)で推移的な依存関係まで固定する。ワークフローにはリリースタグを記述し、リポジトリ内の Terraform composite action は `$/` 参照で同じワークフローのコミットから実行する。別リポジトリの reusable workflow 呼び出しはロックファイルの対象外なので、完全な SHA に固定する。コンテナイメージも digest 固定を維持する。
 
 [workflow CI](../.github/workflows/ci-github-workflows.yml) は共通 reusable workflow を呼び出す。参照先を更新するときは、そこで実行する zizmor 本体が `actions.lock`・`$/` 参照に対応していることを確認する。
