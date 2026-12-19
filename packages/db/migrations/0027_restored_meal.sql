@@ -1,0 +1,1 @@
+ALTER TABLE `meals` ADD `restored` integer DEFAULT false NOT NULL;

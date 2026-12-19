@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hibi-local",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "APP_ENV": "local", "ADMIN_SUB": "local:owner", "OWNER_SUB": "local:owner" },
+  "services": [{ "binding": "HEALTH", "service": "life-console", "entrypoint": "HibiHealth" }],
+  "d1_databases": [{
+    "binding": "DB", "database_name": "hibi-local",
+    "database_id": "00000000-0000-0000-0000-000000000091", "migrations_dir": "./migrations"
+  }],
+  "r2_buckets": [{"binding": "PHOTOS", "bucket_name": "hibi-local-photos"}],
+  "assets": { "directory": "./dist/web", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] }
+}

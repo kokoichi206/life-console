@@ -148,6 +148,7 @@ export const meals = sqliteTable("meals", {
   occurredAt: text("occurred_at").notNull(),
   recordedAt: text("recorded_at").notNull(),
   tagsJson: text("tags_json").notNull(),
+  restored: integer("restored", { mode: "boolean" }).notNull().default(false),
   deletedAt: text("deleted_at"),
 }, (table) => [uniqueIndex("meals_client_uidx").on(table.clientId)]);
 

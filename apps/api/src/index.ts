@@ -25,3 +25,4 @@ export default {
     }));
   },
 } satisfies ExportedHandler<ApiEnvironment>;
+export { HibiHealth } from "./hibi-health";
