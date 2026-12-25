@@ -30,6 +30,7 @@ export const createRunnerUsecase = (dependencies: Dependencies): RunnerUsecase =
     const abortController = new AbortController();
     let heartbeatActive = true;
     let leaseLost = false;
+    let businessCanceled = false;
     const agentExecution = job.kind === "agent" || job.kind === "github_promotion";
 
     const heartbeat = async (): Promise<boolean> => {
@@ -52,6 +53,8 @@ export const createRunnerUsecase = (dependencies: Dependencies): RunnerUsecase =
         return false;
       }
       if (result.value.cancelRequested) {
+        // 通信失敗でも abort するため、本人の中止要求を受けたときだけ事業の処理を中止扱いにする。
+        businessCanceled = job.kind === "business_sync" || job.kind === "business_review";
         abortController.abort();
         return true;
       }
@@ -70,12 +73,15 @@ export const createRunnerUsecase = (dependencies: Dependencies): RunnerUsecase =
       : await dependencies.executor.execute(job, abortController.signal);
     heartbeatActive = false;
     if (execution.reportedExternally || leaseLost) return;
+    const completion = businessCanceled
+      ? { outcome: "canceled" as const, errorCode: null, summary: "事業の処理を中止しました。" }
+      : execution;
     const completed = await dependencies.api.completeJob(
       job.id,
       leaseToken,
-      execution.outcome,
-      execution.errorCode,
-      execution.summary,
+      completion.outcome,
+      completion.errorCode,
+      completion.summary,
     );
     if (!completed.ok) {
       dependencies.logger.error({

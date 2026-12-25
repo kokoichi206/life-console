@@ -2,6 +2,7 @@ import { runnerConfig } from "./config";
 import { localLogger } from "./logger";
 import { createApiRepository } from "./repositories/api-repository";
 import { createCloudflareBackupRepository } from "./repositories/backup-repository";
+import { createBusinessRunnerRepository } from "./repositories/business-repository";
 import { fileCapabilityRepository } from "./repositories/capability-repository";
 import { processCommandRepository } from "./repositories/command-repository";
 import { createChatworkConnector, createConversationReplyRepository, createSlackConnector } from "./repositories/connectors";
@@ -39,6 +40,7 @@ const executor = createJobExecutorUsecase({
   replyCalendar: createReplyCalendarRepository(processCommandRepository, runnerConfig.gmailAccount),
   conversationReplies: createConversationReplyRepository(processCommandRepository),
   configuration: runnerConfig,
+  businesses: createBusinessRunnerRepository(processCommandRepository, runnerConfig.businessSourcesPath),
   imports: fileImportRepository,
   orca,
   repositoryScanner: createOrcaRepositoryScanner(processCommandRepository),

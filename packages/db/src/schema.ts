@@ -1,3 +1,4 @@
+import { businessDecisions, businessFormats, metricPeriods, metricStates, type BusinessGoal, type MonthlyClosing } from "@life-console/domain";
 import { workConfirmationKinds, workConfirmationCompletedBy, workConfirmationNotificationStatuses } from "@life-console/domain";
 import { calendarEventSources, calendarEventStatuses, calendarReminderSlots, calendarReminderStatuses, tokushimaCollectionDistricts } from "@life-console/domain";
 import { taskAreas, agentProviders, assetKinds, connectorKinds, conversationClassifications, financeEntryKinds, jobKinds, jobStatuses, mealPhotoContentTypes, monitorDeliveryOutcomes, monitorNotificationKinds, monitorNotificationStatuses, monitorOutcomes, monitorServices, orcaStatuses, promotionTargets, replyDraftStatuses, repositoryRoles, scheduleCoalescingModes, scheduleIntervals, sourceMappingConnectors, sourceScopes, stravaCaloriesStatuses, taskStatuses, weightSources } from "@life-console/domain";
@@ -269,6 +270,8 @@ export const jobs = sqliteTable("jobs", {
   updatedAt: text("updated_at").notNull(),
 }, (table) => [
   uniqueIndex("jobs_idempotency_uidx").on(table.idempotencyKey),
+  index("jobs_task_kind_created_idx").on(table.taskId, table.kind, table.createdAt),
+  index("jobs_schedule_created_idx").on(table.scheduleId, table.createdAt),
   index("jobs_claim_idx").on(table.status, table.createdAt),
   index("jobs_kind_created_idx").on(table.kind, table.createdAt),
   // meals.id と同じ TEXT affinity にし、相関検索でも式索引を使えるようにする。
@@ -487,3 +490,65 @@ export const workConfirmationNotifications = sqliteTable("work_confirmation_noti
   uniqueIndex("work_confirmation_delivery_uidx").on(table.confirmationId, table.endpoint),
   index("work_confirmation_delivery_due_idx").on(table.status, table.nextAttemptAt),
 ]);
+
+export const businesses = sqliteTable("businesses", {
+  id: text("id").primaryKey(), name: text("name").notNull(),
+  repositoryId: text("repository_id").references(() => repositories.id),
+  goals: text("goals", { mode: "json" }).$type<BusinessGoal[]>().notNull(),
+  policy: text("policy").notNull(), delegateReview: integer("delegate_review", { mode: "boolean" }).notNull(),
+  ...timestamps,
+  observationRevision: text("observation_revision"),
+});
+const businessId = () => text("business_id").notNull().references(() => businesses.id);
+export const portfolioGoals = sqliteTable("portfolio_goals", {
+  month: text("month").primaryKey(), yen: integer("yen").notNull(),
+});
+export const businessClosings = sqliteTable("business_closings", {
+  businessId: businessId(), month: text("month").notNull(),
+  closing: text("closing", { mode: "json" }).$type<MonthlyClosing>().notNull(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.month] })]);
+
+export const businessObservations = sqliteTable("business_observations", {
+  businessId: businessId(), format: text("format", { enum: businessFormats }).notNull(),
+  provider: text("provider").notNull(), subject: text("subject").notNull(),
+  start: text("start").notNull(), end: text("end").notNull(), period: text("period", { enum: metricPeriods }).notNull(),
+  metric: text("metric").notNull(), unit: text("unit").notNull(), value: real("value"),
+  state: text("state", { enum: metricStates }).notNull(), observedAt: text("observed_at"),
+  fetchedAt: text("fetched_at").notNull(), source: text("source").notNull(), valueChangedAt: text("value_changed_at"),
+}, (t) => [
+  primaryKey({ columns: [t.businessId, t.provider, t.subject, t.metric, t.unit, t.period, t.start, t.end] }),
+  index("business_series_latest").on(t.businessId, t.provider, t.subject, t.metric, t.unit, t.period, sql`${t.end} desc`, sql`${t.start} desc`),
+  index("business_last_fetch").on(t.businessId, t.fetchedAt),
+]);
+
+export const experiments = sqliteTable("business_experiments", {
+  id: text("id").primaryKey(), businessId: businessId(), hypothesis: text("hypothesis").notNull(),
+  change: text("change").notNull(), baseline: text("baseline").notNull(), metric: text("metric").notNull(),
+  seriesKey: text("series_key"), stop: text("stop").notNull(), performedAt: text("performed_at"), checkAt: text("check_at"),
+  pending: integer("pending", { mode: "boolean" }).notNull(), evidenceKey: text("evidence_key"),
+  createdAt: text("created_at").notNull(),
+}, (t) => [uniqueIndex("business_evidence").on(t.businessId, t.evidenceKey)]);
+export const businessDecisionsLog = sqliteTable("business_decisions", {
+  id: text("id").primaryKey(), experimentId: text("experiment_id").notNull().references(() => experiments.id),
+  choice: text("choice", { enum: businessDecisions }).notNull(), result: text("result").notNull(), reason: text("reason").notNull(),
+  reviewedFor: text("reviewed_for"), evidence: text("evidence"), nextAt: text("next_at"), minutes: integer("minutes"), createdAt: text("created_at").notNull(),
+}, (t) => [index("business_decision_history").on(t.experimentId, t.createdAt)]);
+export const businessTasks = sqliteTable("business_tasks", {
+  taskId: text("task_id").primaryKey().references(() => tasks.id), businessId: businessId(),
+  experimentId: text("experiment_id").references(() => experiments.id), assignee: text("assignee").notNull(),
+});
+export const businessSources = sqliteTable("business_sources", {
+  id: text("id").primaryKey().references(() => schedules.id), businessId: businessId(),
+  recoveredAt: text("recovered_at"), lastSuccess: text("last_success"), firstDay: text("first_day"), lastDay: text("last_day"),
+  gaps: text("gaps").notNull().default(""), waiting: integer("waiting", { mode: "boolean" }).notNull().default(false),
+  notify: integer("notify", { mode: "boolean" }).notNull(), incident: integer("incident", { mode: "boolean" }).notNull().default(false),
+});
+export const businessDeliveries = sqliteTable("business_deliveries", {
+  sourceId: text("source_id").notNull().references(() => businessSources.id),
+  endpoint: text("endpoint").notNull().references(() => pushSubscriptions.endpoint, { onDelete: "cascade" }),
+  incident: integer("incident", { mode: "boolean" }).notNull(),
+  claimedAt: text("claimed_at"),
+}, (t) => [primaryKey({ columns: [t.sourceId, t.endpoint] })]);
+export const businessReplies = sqliteTable("business_replies", {
+  jobId: text("job_id").primaryKey().references(() => jobs.id), responseJson: text("response_json").notNull(),
+});

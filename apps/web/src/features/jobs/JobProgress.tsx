@@ -16,7 +16,9 @@ export const jobStatusLabels: Readonly<Record<JobStatus, string>> = {
 
 export const JobProgress = ({ job }: { readonly job: Job }) => {
   const client = useQueryClient();
-  const cancel = useMutation({ mutationFn: () => api.cancelJob(job.id), onSuccess: async () => client.invalidateQueries({ queryKey: ["jobs"] }) });
+  const cancel = useMutation({ mutationFn: () => api.cancelJob(job.id), onSuccess: async () => {
+    await Promise.all(["jobs", "businesses"].map((key) => client.invalidateQueries({ queryKey: [key] })));
+  } });
   return (
     <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-xs" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 
 import { zValidator } from "@hono/zod-validator";
+import { businessQuerySchema, businessCommandSchema, businessReportSchema } from "@life-console/contracts";
 import { calendarRangeSchema, collectionSettingsSchema, updateCalendarEventSchema } from "@life-console/contracts";
 import { createAgentQuestionSchema, answerAgentQuestionSchema } from "@life-console/contracts";
 import { importWorkConfirmationsSchema } from "@life-console/contracts";
@@ -19,6 +20,7 @@ import { z } from "zod";
 
 import { createLifeConsoleHandlers } from "./handlers/life-console-handlers";
 import { createAgentQuestionRepository } from "./repositories/agent-question-repository";
+import { createBusinessRepository } from "./repositories/business-repository";
 import { createCalendarRepository } from "./repositories/calendar-repository";
 import { createConnectorScheduleRepository } from "./repositories/connector-schedule-repository";
 import { D1LifeConsoleRepository } from "./repositories/d1-life-console-repository";
@@ -39,6 +41,7 @@ import { cryptoIdGenerator } from "./shared/id-generator";
 import { requestLogging, type RequestLogVariables } from "./shared/request-logging";
 import { createAbstinenceUsecase } from "./usecases/abstinence-usecase";
 import { createAgentQuestionUsecase } from "./usecases/agent-question-usecase";
+import { createBusinessUsecase } from "./usecases/business-usecase";
 import { createCalendarUsecase } from "./usecases/calendar-usecase";
 import { createConnectorScheduleUsecase } from "./usecases/connector-schedule-usecase";
 import { createConversationUsecase } from "./usecases/conversation-usecase";
@@ -79,7 +82,7 @@ const createAgentQuestionHandlers = (environment: ApiEnvironment) => createAgent
 );
 
 const createHandlers = (environment: ApiEnvironment) => {
-  const repository = new D1LifeConsoleRepository(environment.DB);
+  const repository = new D1LifeConsoleRepository(environment.DB, businessEnabled(environment));
   return createLifeConsoleHandlers({
     replyDrafts: createReplyDraftUsecase(repository, systemClock, cryptoIdGenerator),
     conversations: createConversationUsecase(repository, systemClock, cryptoIdGenerator),
@@ -145,6 +148,10 @@ const createStravaHandlers = (environment: ApiEnvironment) => {
   );
 };
 const stravaCallbackSchema = z.object({ state: z.string().max(200), code: z.string().min(1).max(2000).optional(), scope: z.string().max(1000).optional(), error: z.string().max(200).optional() });
+
+const businessEnabled = (env: ApiEnvironment) => env.BUSINESS_JOBS_ENABLED === "true" || (env.APP_ENV === "local" && env.BUSINESS_JOBS_ENABLED === undefined);
+export const createBusinessHandlers = (env: ApiEnvironment) => createBusinessUsecase(createBusinessRepository(env.DB),
+  new D1LifeConsoleRepository(env.DB), systemClock, cryptoIdGenerator, env.WEB_PUSH_PUBLIC_KEY === undefined ? null : createWebPushRepository(pushKeys(env)), createPushSubscriptionRepository(env.DB), businessEnabled(env));
 
 const statusForError = (error: AppError): 400 | 401 | 403 | 404 | 409 | 412 | 429 | 500 | 502 => {
   switch (error.code) {
@@ -305,7 +312,23 @@ export type HealthReadApp = typeof healthReadRoutes;
 app.route("/api/v1", healthReadRoutes);
 app.route("/api/v1/share/:token", healthReadRoutes);
 
+// 本人の Access ポリシーを通ったリクエストだけに事業データを返す。ローカルは Access を通らない。
+const ownerBusiness = createMiddleware<HonoEnvironment>(async (context, next) => {
+  context.header("Cache-Control", "no-store");
+  if (context.req.header("Authorization") || (context.get("environment").APP_ENV !== "local" && !context.req.header("Cf-Access-Authenticated-User-Email"))) {
+    return respond(context, err(appError.forbidden("本人用の画面から操作してください。")));
+  }
+  return next();
+});
+app.use("/api/v1/businesses/*", ownerBusiness);
+
 const _routes = app
+  .get("/api/v1/businesses", zValidator("query", businessQuerySchema), async (c) => respond(c, await createBusinessHandlers(c.get("environment")).workspace(c.req.valid("query").history)))
+  .get("/api/v1/businesses/attention", async (c) => respond(c, await createBusinessHandlers(c.get("environment")).attention()))
+  .post("/api/v1/businesses", zValidator("json", businessCommandSchema, (result, c) => {
+    return result.success ? undefined : c.json({ error: { code: "validation_error", message: "入力項目・期間・数値を確認してください。" } }, 400);
+  }), async (c) => respond(c, await createBusinessHandlers(c.get("environment")).execute(c.req.valid("json"))))
+  .post("/api/v1/runner/businesses/report", zValidator("json", businessReportSchema), async (c) => respond(c, await createBusinessHandlers(c.get("environment")).report(c.req.valid("json"))))
   .get("/api/v1/health-share", (context) => {
     context.header("Cache-Control", "no-store");
     const token = context.get("environment").HEALTH_SHARE_TOKEN;
@@ -527,7 +550,8 @@ const _routes = app
   .put("/api/v1/source-repository-mappings", zValidator("json", upsertSourceRepositoryMappingSchema), async (context) => {
     return respond(context, await createHandlers(context.get("environment")).upsertSourceRepositoryMapping(context.req.valid("json")));
   })
-  .post("/api/v1/tasks/:id/agent-jobs", zValidator("param", identifierParameterSchema), zValidator("json", createAgentJobSchema.omit({ taskId: true })), async (context) => {
+  .post("/api/v1/tasks/:id/agent-jobs", ownerBusiness, zValidator("param", identifierParameterSchema), zValidator("json", createAgentJobSchema.omit({ taskId: true })), async (context) => {
+    if (context.req.valid("json").brief && !businessEnabled(context.get("environment"))) return respond(context, err(appError.skippedPrecondition("事業ジョブは停止中です。")));
     return respond(context, await createHandlers(context.get("environment")).createAgentJob({
       ...context.req.valid("json"),
       taskId: context.req.valid("param").id,
@@ -544,6 +568,10 @@ const _routes = app
   .get("/api/v1/agent-questions", async (context) => respond(context, await createAgentQuestionHandlers(context.get("environment")).listPending()))
   .post("/api/v1/agent-questions/:id/answer", zValidator("param", identifierParameterSchema), zValidator("json", answerAgentQuestionSchema), async (context) => {
     return respond(context, await createAgentQuestionHandlers(context.get("environment")).answer(context.req.valid("param").id, context.req.valid("json").answer));
+  })
+  .post("/api/v1/job-reports/:id/:token/progress", zValidator("param", jobReportParameterSchema), zValidator("json", z.object({ summary: z.string().trim().min(1).max(240) })), async (c) => {
+    const { id, token } = c.req.valid("param");
+    return respond(c, await createBusinessHandlers(c.get("environment")).progress(id, token, c.req.valid("json").summary));
   })
   .post("/api/v1/job-reports/:id/:token/questions", zValidator("param", jobReportParameterSchema), zValidator("json", createAgentQuestionSchema), async (context) => {
     const { id, token } = context.req.valid("param");
@@ -584,7 +612,7 @@ const _routes = app
     return respond(context, await createHandlers(context.get("environment")).syncRepositories(context.req.valid("json")));
   })
   .post("/api/v1/runner/jobs/claim", zValidator("json", claimJobSchema), async (context) => {
-    return respond(context, await createHandlers(context.get("environment")).claimJob(context.req.valid("json").runnerId));
+    return respond(context, await createHandlers(context.get("environment")).claimJob(context.req.valid("json").runnerId, context.req.valid("json").business));
   })
   .post("/api/v1/runner/jobs/:id/heartbeat", zValidator("param", identifierParameterSchema), zValidator("json", jobHeartbeatSchema), async (context) => {
     return respond(context, await createHandlers(context.get("environment")).heartbeatJob(

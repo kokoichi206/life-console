@@ -12,6 +12,8 @@ import { abstinenceQuery } from "./features/abstinence/queries";
 import { jobsQuery } from "./features/jobs/queries";
 import { dashboardQuery } from "./features/overview/queries";
 import { repositoriesQuery } from "./features/repositories/queries";
+import { BusinessPending } from "./pages/businesses/BusinessPending";
+import { parseBusinessSearch } from "./pages/businesses/queries";
 import { financeQuery } from "./pages/finance/queries";
 import { parseHealthSearch, parseSharedHealthSearch } from "./pages/health/health-search";
 import { createHealthQueries, calorieBaselineQuery, mealsQuery, weightsQuery, weightGoalQuery } from "./pages/health/queries";
@@ -99,6 +101,14 @@ const sharedHealthRoute = createRoute({
   component: lazyRouteComponent(() => import("./pages/health/SharedHealthRoutePage"), "SharedHealthRoutePage"),
 });
 
+const businessesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/businesses",
+  validateSearch: parseBusinessSearch,
+  pendingComponent: BusinessPending,
+  component: lazyRouteComponent(() => import("./pages/businesses/BusinessesPage"), "BusinessesPage"),
+});
+
 const financeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/finance",
@@ -135,6 +145,7 @@ const routeTree = rootRoute.addChildren([
   dashboardRoute,
   tasksRoute,
   todosRoute,
+  businessesRoute,
   healthRoute,
   sharedHealthRoute,
   financeRoute,

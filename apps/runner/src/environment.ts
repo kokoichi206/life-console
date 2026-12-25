@@ -28,6 +28,7 @@ export const runnerEnvironmentSchema = baseEnvSchema.extend({
   TALKNOTE_ACCOUNT: z.string().min(1).optional(),
   OBSIDIAN_VAULT_PATH: z.string().min(1).optional(),
   WEIGHT_CSV_PATH: z.string().min(1).optional(),
+  LIFE_CONSOLE_BUSINESS_SOURCES: z.string().startsWith("/").optional(),
   FINANCE_CSV_PATH: z.string().min(1).optional(),
   BACKUP_DIRECTORY: z.string().min(1).optional(),
   CLOUDFLARE_D1_DATABASE_NAME: z.string().min(1).optional(),
