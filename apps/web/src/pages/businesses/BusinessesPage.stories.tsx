@@ -162,3 +162,48 @@ export const DecisionPanel: Story = {
     await expect(await canvas.findByRole("button", { name: "販売記録の依頼中" })).toBeDisabled();
   },
 };
+
+const readers = { basis: "最新値", metric: "読者数", unit: "人", value: 100 } as const;
+const count = {
+  ...workspace.observations[0]!, metric: readers.metric, unit: readers.unit, value: 35,
+  period: "時点" as const, start: "2026-01-02", end: "2026-01-02", subject: "全読者",
+};
+
+export const CurrentValue: Story = {
+  parameters: fixtures({ ...workspace, businesses: [{ ...sample, goals: [readers] }], observations: [count] }),
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("35 %")).toBeVisible();
+    await expect(canvas.getByText("あと 65 人")).toBeVisible();
+    await userEvent.click(canvas.getByRole("link", { name: sample.name }));
+    await userEvent.click(await canvas.findByRole("link", { name: "目標を編集" }));
+    await expect(await canvas.findByLabelText("目標の判定")).toHaveValue("最新値");
+    await expect(canvas.queryByLabelText("公開日")).not.toBeVisible();
+    await userEvent.selectOptions(canvas.getByLabelText("目標の判定"), "公開後");
+    await expect(canvas.getByLabelText("公開日")).toBeVisible();
+  },
+};
+
+export const Provisional: Story = {
+  parameters: fixtures({ ...workspace, businesses: [{ ...sample, goals: [readers] }], observations: [{ ...count, state: "暫定" }] }),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("参考")).toBeVisible();
+    await expect(canvas.getByText("暫定")).toBeVisible();
+    await expect(canvas.getByText("35 人")).toBeVisible();
+    await expect(canvas.queryByText("35 %")).toBeNull();
+  },
+};
+
+export const ChooseReading: Story = {
+  parameters: fixtures({ ...workspace, observations: [count] }),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("link", { name: sample.name + "の実績を選ぶ" }));
+    const reference = await canvas.findByLabelText("期間の実績がないときの参考値");
+    const option = canvas.getByRole("option", { name: /読者数 35 人.*全読者.*2026-01-02/u });
+    await userEvent.selectOptions(reference, option);
+    await expect(canvas.getByLabelText("指標")).toHaveValue("注文数");
+    await userEvent.selectOptions(canvas.getByLabelText("目標の判定"), "最新値");
+    await userEvent.selectOptions(canvas.getByLabelText("使う実績"), canvas.getByRole("option", { name: /読者数 35 人/u }));
+    await expect(canvas.getByLabelText("指標")).toHaveValue("読者数");
+    await expect(canvas.getByLabelText("単位")).toHaveValue("人");
+  },
+};

@@ -93,10 +93,17 @@ export const experimentEffect = (action: Pick<Experiment, "performedAt" | "check
   return effects;
 };
 
-export const describeGoals = (business: Business, month: string) =>
-  business.goals.map((g) => goalForMonth(g, month)).map((g) =>
-    `目標 ${g.start} から ${g.basis === "暦月" ? "暦月" : g.days + " 日間"} ${g.metric} ${g.value} ${g.unit} / 基準 ${g.comparison}`,
-  );
+export const describeGoals = (business: Business, month: string, rows: Observation[]) =>
+  business.goals.map((g) => goalForMonth(g, month)).map((g) => {
+    if (g.basis === "最新値") {
+      const { match, series } = goalSeries(g, rows);
+      const label = match
+        ? match.latest.provider + " " + match.latest.subject + "（" + match.latest.period + "）"
+        : series.length ? "複数の集計" : "未取得";
+      return `目標 最新値 ${g.metric} ${g.value} ${g.unit} ${label}`;
+    }
+    return `目標 ${g.start} から ${g.basis === "暦月" ? "暦月" : g.days + " 日間"} ${g.metric} ${g.value} ${g.unit} / 基準 ${g.comparison}`;
+  });
 
 export const weeklyReview = (workspace: BusinessWorkspace, business: Business, now: Date) => {
   const today = japanDate(now);
@@ -122,7 +129,7 @@ export const weeklyReview = (workspace: BusinessWorkspace, business: Business, n
   const context = [
     `集計終了日が ${start}〜${today} の最新値（登録 ${japanDate(new Date(business.createdAt))}）`,
     "比較は各系列の直前の集計との差です。週合計や前週比を表すものではありません。",
-    ...describeGoals(business, today.slice(0, 7)),
+    ...describeGoals(business, today.slice(0, 7), rows),
     ...series.map(describeMetric),
     series.length === 0 ? "期間内の実績なし" : `比較未確認 ${unknown.length} 件`,
     `今月の手取り ${closing ? (netIncome(closing) ?? "未確認") : "未確認"} 円、本人 ${minutes ?? "未確認"} 分、無人 ${closing?.unattended ?? "未確認"} 分`

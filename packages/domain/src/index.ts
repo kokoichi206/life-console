@@ -119,9 +119,14 @@ export const businessDecisions = ["実施", "掲載", "修正依頼", "保留", 
 export const businessFormats = ["販売", "分配", "動画", "手入力"] as const;
 export const businessOperations = ["調査のみ", "制作のみ"] as const;
 export type BusinessGoal = {
-  metric: string; unit: string; value: number; basis: "暦月" | "公開後";
-  start: string; days: number; comparison: string; repeatMonthly?: boolean | undefined; sourceId?: string | undefined;
-};
+  metric: string; unit: string; value: number; sourceId?: string | undefined;
+} & (
+  | { basis: "最新値"; seriesKey?: string | undefined }
+  | {
+    basis: "暦月" | "公開後"; start: string; days: number; comparison: string;
+    repeatMonthly?: boolean | undefined; referenceKey?: string | undefined;
+  }
+);
 export type MonthlyClosing = {
   received: number | null; transfer: number | null; listing: number | null; advertising: number | null;
   production: number | null; minutes: number | null; unattended: number | null; source: string;
