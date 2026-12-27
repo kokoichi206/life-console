@@ -16,7 +16,7 @@ export interface JobUsecase {
   listRunners(): Promise<Result<ReadonlyArray<RunnerHealth>, AppError>>;
   registerRunner(input: RegisterRunnerInput): Promise<Result<void, AppError>>;
   heartbeatRunner(runnerId: string, orcaStatus: OrcaStatus): Promise<Result<void, AppError>>;
-  claim(runnerId: string): Promise<Result<Job | null, AppError>>;
+  claim(runnerId: string, business?: boolean): Promise<Result<Job | null, AppError>>;
   heartbeat(jobId: string, input: JobHeartbeatInput): Promise<Result<{ readonly cancelRequested: boolean }, AppError>>;
   complete(jobId: string, input: CompleteJobInput): Promise<Result<void, AppError>>;
   report(jobId: string, leaseToken: string, input: { readonly outcome: JobCompletionOutcome; readonly errorCode: string | null; readonly summary: string }): Promise<Result<void, AppError>>;
@@ -45,13 +45,13 @@ export const createJobUsecase = (
     orcaStatus,
     clock.now().toISOString(),
   ),
-  claim(runnerId) {
+  claim(runnerId, business) {
     const now = clock.now();
     return repository.claimJob(
       runnerId,
       idGenerator.create(),
       new Date(now.getTime() + LEASE_MILLISECONDS).toISOString(),
-      now.toISOString(),
+      now.toISOString(), business,
     );
   },
   heartbeat(jobId, input) {
@@ -80,7 +80,7 @@ export const createJobUsecase = (
     return repository.createJob({
       id,
       kind: "agent",
-      idempotencyKey: `agent:${id}`,
+      idempotencyKey: `agent:${input.brief?.requestId ?? id}`,
       payloadJson: JSON.stringify(input),
       now,
       taskId: input.taskId,

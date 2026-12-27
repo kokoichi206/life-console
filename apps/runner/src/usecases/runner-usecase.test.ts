@@ -12,11 +12,11 @@ const claimedJob: RunnerJob = {
   summary: null, errorCode: null, createdAt: "2026-09-07T00:00:00Z", updatedAt: "2026-09-07T00:00:00Z",
 };
 
-const createRunnerTest = (heartbeatJob: ApiRepository["heartbeatJob"]) => {
+const createRunnerTest = (heartbeatJob: ApiRepository["heartbeatJob"], job = claimedJob) => {
   const completeJob = vi.fn().mockResolvedValue(ok(undefined));
   const execute = vi.fn().mockResolvedValue({ outcome: "succeeded", reportedExternally: false, summary: "送信済み", errorCode: null });
   const runner = createRunnerUsecase({
-    api: { heartbeatRunner: vi.fn().mockResolvedValue(ok(undefined)), claimJob: vi.fn().mockResolvedValue(ok(claimedJob)),
+    api: { heartbeatRunner: vi.fn().mockResolvedValue(ok(undefined)), claimJob: vi.fn().mockResolvedValue(ok(job)),
       heartbeatJob, completeJob } as unknown as ApiRepository,
     executor: { execute },
     heartbeatMilliseconds: 60_000,
@@ -27,6 +27,21 @@ const createRunnerTest = (heartbeatJob: ApiRepository["heartbeatJob"]) => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("実行中の事業ジョブの中止", () => {
+  it.each(["business_sync", "business_review"])("%s の中止による処理の失敗を canceled で報告する", async (kind) => {
+    vi.useFakeTimers();
+    const heartbeat = vi.fn().mockResolvedValueOnce(ok({ cancelRequested: false })).mockResolvedValueOnce(ok({ cancelRequested: true }));
+    const { runner, execute, completeJob } = createRunnerTest(heartbeat, { ...claimedJob, kind });
+    execute.mockImplementation((_job, signal: AbortSignal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve({ outcome: "failed", errorCode: "aborted", reportedExternally: false }));
+    }));
+    const run = runner.runOnce();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await run;
+    expect(completeJob).toHaveBeenCalledWith("j1", "lease", "canceled", null, expect.any(String));
+  });
 });
 
 describe("実行開始前の heartbeat", () => {

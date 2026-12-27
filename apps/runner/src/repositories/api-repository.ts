@@ -1,4 +1,4 @@
-import type { MonitorObservation, MonitorTarget } from "@life-console/contracts";
+import type { BusinessReport, MonitorObservation, MonitorTarget } from "@life-console/contracts";
 import { nutritionCandidateSchema, type NutritionAnalysisPayload, type NutritionCandidate, type SaveNutritionEstimateInput } from "@life-console/contracts";
 import { stravaCaloriesFetchResultSchema, stravaCaloriesPlanResultSchema, stravaCaloriesReconcileResultSchema, type StravaCaloriesFetchInput, type StravaCaloriesFetchResult, type StravaCaloriesPlanInput, type StravaCaloriesPlanResult, type StravaCaloriesReconcileInput, type StravaCaloriesReconcileResult } from "@life-console/contracts";
 import { connectorKindSchema, conversationClassificationSchema, weightSourceSchema, type WeightPoint, type Conversation, type CreateReplyDraftsInput, type SaveReplyDraftInput } from "@life-console/contracts";
@@ -58,6 +58,7 @@ export interface ApiRepository {
   replyCandidates(input: CreateReplyDraftsInput): Promise<Result<Conversation[], RunnerError>>;
   saveReplyDraft(input: SaveReplyDraftInput): Promise<Result<null, RunnerError>>;
   registerRunner(orcaStatus: string): Promise<Result<void, RunnerError>>;
+  businessReport(input: BusinessReport, signal: AbortSignal): Promise<Result<null, RunnerError>>;
   claimJob(): Promise<Result<RunnerJob | null, RunnerError>>;
   heartbeatJob(jobId: string, leaseToken: string, waitingForUser: boolean, progressSummary: string | null): Promise<Result<{ readonly cancelRequested: boolean }, RunnerError>>;
   completeJob(jobId: string, leaseToken: string, outcome: string, errorCode: string | null, summary: string): Promise<Result<void, RunnerError>>;
@@ -160,7 +161,11 @@ export const createApiRepository = (configuration: RunnerConfig): ApiRepository 
       if (!result.ok) return result;
       return ok(undefined);
     },
+    businessReport: (input, signal) => request("/api/v1/runner/businesses/report", z.null(), {
+      signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+    }),
     claimJob: () => jsonRequest("/api/v1/runner/jobs/claim", jobSchema.nullable(), {
+      business: true,
       runnerId: configuration.runnerId,
     }),
     heartbeatJob: (jobId, leaseToken, waitingForUser, progressSummary) => jsonRequest(

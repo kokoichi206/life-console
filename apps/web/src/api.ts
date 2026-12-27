@@ -1,4 +1,5 @@
 import type { AppType, HealthReadApp } from "@life-console/api";
+import type { BusinessAttention, BusinessCommand, BusinessWorkspace, CreateAgentJobInput } from "@life-console/contracts";
 import type { CalendarRange, CollectionCalendar, CollectionSettings, UpdateCalendarEvent } from "@life-console/contracts";
 import type { AgentQuestion } from "@life-console/contracts";
 import type { WorkConfirmations } from "@life-console/contracts";
@@ -82,6 +83,9 @@ export const createHealthReadApi = (baseUrl: string) => {
 };
 
 export const api = {
+  businesses: async (history: "all" | "summary") => unwrap<BusinessWorkspace>(await client.api.v1.businesses.$get({ query: { history } })),
+  businessAttention: async () => unwrap<BusinessAttention[]>(await client.api.v1.businesses.attention.$get()),
+  businessCommand: async (input: BusinessCommand) => unwrap<{ id: string } | null>(await client.api.v1.businesses.$post({ json: input })),
   collectionCalendar: async (range: CalendarRange) => unwrap<CollectionCalendar>(await client.api.v1.calendar.$get({ query: range })),
   saveCollectionSettings: async (input: CollectionSettings) => unwrap<null>(await client.api.v1.calendar.settings.$put({ json: input })),
   updateCalendarEvent: async (id: string, input: UpdateCalendarEvent) => unwrap<null>(await client.api.v1.calendar.events[":id"].$patch({ param: { id }, json: input })),
@@ -157,7 +161,7 @@ export const api = {
   sourceRepositoryMappings: async () => unwrap<ReadonlyArray<SourceRepositoryMapping>>(await client.api.v1["source-repository-mappings"].$get()),
   upsertSourceRepositoryMapping: async (input: Parameters<typeof client.api.v1["source-repository-mappings"]["$put"]>[0]["json"]) => unwrap<null>(await client.api.v1["source-repository-mappings"].$put({ json: input })),
   jobs: async () => unwrap<ReadonlyArray<Job>>(await client.api.v1.jobs.$get()),
-  createAgentJob: async (taskId: string, input: { readonly repositoryId: string; readonly provider: "codex" | "claude"; readonly executionMode: "main_checkout" | "new_worktree" }) => unwrap<Job>(await client.api.v1.tasks[":id"]["agent-jobs"].$post({
+  createAgentJob: async (taskId: string, input: Omit<CreateAgentJobInput, "taskId">) => unwrap<Job>(await client.api.v1.tasks[":id"]["agent-jobs"].$post({
     param: { id: taskId },
     json: input,
   })),

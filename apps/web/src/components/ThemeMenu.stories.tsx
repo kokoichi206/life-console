@@ -11,17 +11,25 @@ export const Selection: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     const screen = within(canvasElement.ownerDocument.body);
     const root = canvasElement.ownerDocument.documentElement;
-    await userEvent.click(canvas.getByRole("button", { name: "表示テーマ" }));
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "ダーク" }));
+    const trigger = canvas.getByRole("button", { name: "表示テーマ" });
+    const selectTheme = async (name: string) => {
+      const item = await screen.findByRole("menuitemradio", { name });
+      await userEvent.click(item);
+      // 閉じ始めると aria-expanded が先に変わり、メニューとフォーカスガードはまだ残る。
+      await waitFor(() => expect(item).not.toBeInTheDocument());
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    };
+    await userEvent.click(trigger);
+    await selectTheme("ダーク");
     await expect(root).toHaveClass("dark");
-    await waitFor(() => expect(canvas.getByRole("button", { name: "表示テーマ" })).toHaveAttribute("aria-expanded", "false"));
-    await userEvent.click(canvas.getByRole("button", { name: "表示テーマ" }));
+    await userEvent.click(trigger);
     await expect(await screen.findByRole("menuitemradio", { name: "ダーク" })).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "ライト" }));
+    await selectTheme("ライト");
     await expect(root).not.toHaveClass("dark");
-    await waitFor(() => expect(canvas.getByRole("button", { name: "表示テーマ" })).toHaveAttribute("aria-expanded", "false"));
-    await userEvent.click(canvas.getByRole("button", { name: "表示テーマ" }));
-    await userEvent.click(await screen.findByRole("menuitemradio", { name: "端末に合わせる" }));
+    await userEvent.click(trigger);
+    await selectTheme("端末に合わせる");
     await expect(localStorage.getItem("life-console-theme")).toBe("system");
+    // 設定の保存直後はフォーカス制御用の要素が残り、アクセシビリティ検査と競合する。
+    await waitFor(() => expect(screen.queryByRole("menu", { hidden: true })).not.toBeInTheDocument());
   },
 };

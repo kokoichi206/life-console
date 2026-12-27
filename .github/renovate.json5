@@ -58,10 +58,17 @@
       allowedVersions: '<7.0.0',
     },
     {
+      // pnpm が公開後 24 時間以内のパッケージを拒否する。MCR は公開日時を返さない。
+      matchDatasources: ['npm'],
+      matchPackageNames: ['playwright'],
+      minimumReleaseAge: '1 day',
+    },
+    {
       // 公式コンテナのブラウザと npm パッケージは同じバージョンが必要。
       matchPackageNames: ['playwright', 'mcr.microsoft.com/playwright'],
       groupName: 'Playwright',
       groupSlug: 'playwright',
+      minimumGroupSize: 2,
     },
   ],
   vulnerabilityAlerts: {

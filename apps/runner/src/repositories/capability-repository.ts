@@ -30,8 +30,12 @@ const request = async (url, body) => {
 };
 const main = async () => {
   const [action, text, errorCode = null] = process.argv.slice(2);
-  if (!["ask", "succeeded", "failed"].includes(action) || !text) {
-    throw new Error("usage: report-job.mjs ask question | succeeded|failed summary [error-code]");
+  if (!["ask", "progress", "succeeded", "failed"].includes(action) || !text) {
+    throw new Error("usage: report-job.mjs ask question | progress summary | succeeded|failed summary [error-code]");
+  }
+  if (action === "progress") {
+    await request(reportUrl + "/progress", { summary: text });
+    return;
   }
   if (action === "ask") {
     const question = await request(reportUrl + "/questions", { question: text });

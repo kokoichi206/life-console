@@ -2,7 +2,7 @@ import type { AbstinenceEvent, AbstinenceGoal, CalorieBaseline, WeightGoal, Comp
 import { calculate7DayMovingAverage } from "@life-console/contracts";
 import type { Result } from "@life-console/core";
 import { err, ok, safeTry } from "@life-console/core";
-import { abstinenceEvents, abstinenceGoal, agentQuestions, assetBalances, calorieBaseline, connectorStates, conversations, financeAdjustments, financeTransactions, jobHeartbeatObservations, jobs, mealPhotoBlurs, mealPhotos, meals, notes, repositories, replyDrafts, runners, schedules, sourceRepositoryMappings, systemState, taskRepositories, tasks, weightGoal, weights } from "@life-console/db";
+import { businessTasks, businesses, abstinenceEvents, abstinenceGoal, agentQuestions, assetBalances, calorieBaseline, connectorStates, conversations, financeAdjustments, financeTransactions, jobHeartbeatObservations, jobs, mealPhotoBlurs, mealPhotos, meals, notes, repositories, replyDrafts, runners, schedules, sourceRepositoryMappings, systemState, taskRepositories, tasks, weightGoal, weights } from "@life-console/db";
 import type { ConversationClassification, RepositoryRole, OrcaStatus, JobCompletionOutcome, JobKind, AgentProvider, MealPhotoContentType } from "@life-console/domain";
 import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lte, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -37,7 +37,7 @@ const taskColumns = {
   dueAt: tasks.dueAt, completedAt: tasks.completedAt, conversationId: tasks.conversationId,
   repositoryId: repositories.id, repositoryName: repositories.name, createdAt: tasks.createdAt, updatedAt: tasks.updatedAt,
 };
-const jobColumns = {
+export const jobColumns = {
   id: jobs.id, taskId: jobs.taskId, repositoryId: jobs.repositoryId, kind: jobs.kind, status: jobs.status,
   payloadJson: jobs.payloadJson, leaseToken: jobs.leaseToken, cancelRequestedAt: jobs.cancelRequestedAt,
   provider: jobs.provider, summary: jobs.summary, errorCode: jobs.errorCode, createdAt: jobs.createdAt, updatedAt: jobs.updatedAt,
@@ -61,7 +61,7 @@ const activeJobStatuses = ["claimed", "running", "waiting_for_user"] as const;
 const pendingJobStatuses = ["queued", ...activeJobStatuses] as const;
 
 type QueuedJobInput = Pick<SQLiteInsertValue<typeof jobs>, "id" | "kind" | "idempotencyKey" | "payloadJson" | "createdAt" | "updatedAt" | "scheduleId" | "taskId" | "repositoryId" | "provider" | "deadlineAt">;
-const queuedJobSelection = (input: QueuedJobInput) => ({
+export const queuedJobSelection = (input: QueuedJobInput) => ({
   id: sql`${input.id}`.as("id"), scheduleId: sql`${input.scheduleId ?? null}`.as("scheduleId"), taskId: sql`${input.taskId ?? null}`.as("taskId"),
   repositoryId: sql`${input.repositoryId ?? null}`.as("repositoryId"), kind: sql`${input.kind}`.as("kind"), status: sql`'queued'`.as("status"),
   idempotencyKey: sql`${input.idempotencyKey}`.as("idempotencyKey"), payloadJson: sql`${input.payloadJson}`.as("payloadJson"),
@@ -74,7 +74,7 @@ const queuedJobSelection = (input: QueuedJobInput) => ({
 export class D1LifeConsoleRepository implements LifeConsoleRepository {
   readonly #database: DrizzleD1Database;
 
-  constructor(database: D1Database) {
+  constructor(database: D1Database, private readonly businessSchedulesEnabled = true) {
     this.#database = drizzle(database);
   }
 
@@ -651,12 +651,23 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
   }
 
   async listJobs(): Promise<Result<ReadonlyArray<Job>, AppError>> {
-    const result = await safeTry(() => this.#database.select(jobColumns).from(jobs).orderBy(desc(jobs.createdAt)).limit(100).all());
+    const result = await safeTry(() => this.#database.select({ ...jobColumns, leaseToken: sql<null>`null`,
+      payloadJson: sql<string>`case when ${jobs.kind} in ('business_review', 'business_sync') or json_extract(${jobs.payloadJson}, '$.brief') is not null then '{}' else ${jobs.payloadJson} end`,
+    }).from(jobs).orderBy(desc(jobs.createdAt)).limit(100).all());
     if (!result.ok) return err(appError.storage(result.error));
     return ok(result.value);
   }
 
   async createJob(input: { readonly id: string; readonly kind: JobKind; readonly idempotencyKey: string; readonly payloadJson: string; readonly now: string; readonly deadlineAt?: string; readonly scheduleId?: string; readonly taskId?: string; readonly repositoryId?: string; readonly provider?: AgentProvider }): Promise<Result<Job, AppError>> {
+    const activeTask = this.#database.select({ id: jobs.id }).from(jobs).where(and(
+      eq(jobs.taskId, input.taskId ?? ""), eq(jobs.kind, "agent"), inArray(jobs.status, pendingJobStatuses)));
+    const linkedBusiness = this.#database.select({ id: businesses.id }).from(businessTasks)
+      .innerJoin(businesses, eq(businesses.id, businessTasks.businessId))
+      .where(and(eq(businessTasks.taskId, input.taskId ?? ""), eq(businesses.repositoryId, input.repositoryId ?? ""),
+        eq(businesses.id, sql`json_extract(${input.payloadJson}, '$.brief.businessId')`),
+        notExists(this.#database.select({ id: taskRepositories.repositoryId }).from(taskRepositories)
+          .where(and(eq(taskRepositories.taskId, input.taskId ?? ""), eq(taskRepositories.role, "work"),
+            sql`${taskRepositories.repositoryId} <> ${input.repositoryId ?? ""}`)))));
     const connectorSync = ["slack_sync", "chatwork_sync", "gmail_sync", "talknote_sync"].includes(input.kind);
     const pendingSync = this.#database.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.kind, input.kind), inArray(jobs.status, pendingJobStatuses)));
     const pendingReply = this.#database.select({ id: jobs.id }).from(jobs).where(and(
@@ -673,10 +684,20 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
       .from(sql`(select 1)`).where(and(
         input.kind === "conversation_reply" ? notExists(pendingReply) : sql`1`,
         input.kind === "nutrition_analysis" ? notExists(pendingNutrition) : sql`1`,
+        input.kind === "agent"
+          ? and(notExists(activeTask),
+              or(isNull(sql`json_extract(${input.payloadJson}, '$.brief')`), exists(linkedBusiness)))
+          : undefined,
+        input.kind === "business_sync"
+          ? notExists(this.#database.select({ id: jobs.id }).from(jobs).where(and(
+              eq(jobs.scheduleId, input.scheduleId!), inArray(jobs.status, pendingJobStatuses))))
+          : undefined,
         connectorSync ? notExists(pendingSync) : sql`1`,
       ));
     const result = await safeTry(() => this.#database.insert(jobs).select(selection).onConflictDoNothing().run());
     if (!result.ok) return err(appError.storage(result.error));
+    if ((input.kind === "agent" || input.kind === "business_sync") && result.value.meta.changes === 0)
+      return err(appError.conflict("依頼済みか、事業とタスクの作業先が一致しません。履歴を確認してください。"));
     if (connectorSync && result.value.meta.changes === 0) return err(appError.conflict("このサービスは既に同期を待機・実行中です。"));
     if (input.kind === "conversation_reply" && result.value.meta.changes === 0) return err(appError.conflict("この会話への返信は既に実行待ち、または送信中です。"));
     if (input.kind === "nutrition_analysis" && result.value.meta.changes === 0) return err(appError.conflict("対象の食事は既に解析待ち、または解析中です。"));
@@ -710,9 +731,10 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
     return ok(startedAt == null ? null : { startedAt });
   }
 
-  async claimJob(runnerId: string, leaseToken: string, leaseExpiresAt: string, now: string): Promise<Result<Job | null, AppError>> {
+  async claimJob(runnerId: string, leaseToken: string, leaseExpiresAt: string, now: string, business = false): Promise<Result<Job | null, AppError>> {
     const candidate = this.#database.select({ id: jobs.id }).from(jobs).where(and(
       eq(jobs.status, "queued"), isNull(jobs.cancelRequestedAt),
+      business ? undefined : and(notInArray(jobs.kind, ["business_sync", "business_review"]), isNull(sql`json_extract(${jobs.payloadJson}, '$.brief')`)),
       or(isNull(jobs.deadlineAt), gt(sql`julianday(${jobs.deadlineAt})`, sql`julianday(${now})`)),
     )).orderBy(asc(jobs.createdAt)).limit(1);
     const result = await safeTry(() => this.#database.update(jobs).set({ status: "claimed", runnerId, leaseToken, leaseExpiresAt,
@@ -745,15 +767,25 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
   }
 
   async completeJob(jobId: string, input: CompleteJobInput, now: string): Promise<Result<void, AppError>> {
-    const result = await safeTry(() => this.#database.update(jobs).set({ status: input.outcome, summary: input.summary, errorCode: input.errorCode, finishedAt: now, leaseExpiresAt: null, updatedAt: now }).where(and(eq(jobs.runnerId, input.runnerId), and(eq(jobs.id, jobId), eq(jobs.leaseToken, input.leaseToken), inArray(jobs.status, activeJobStatuses),
-      gt(sql`julianday(${jobs.leaseExpiresAt})`, sql`julianday(${now})`)))).run());
+    // 次の heartbeat より先に中止で事業の結果保存が拒否されても、取得障害として通知しない。
+    const canceled = and(inArray(jobs.kind, ["business_sync", "business_review"]), isNotNull(jobs.cancelRequestedAt));
+    const result = await safeTry(() => this.#database.update(jobs).set({
+      status: sql`case when ${canceled} then 'canceled' else ${input.outcome} end`,
+      summary: sql`case when ${canceled} then '事業の処理を中止しました。' else ${input.summary} end`,
+      errorCode: sql`case when ${canceled} then null else ${input.errorCode} end`,
+      finishedAt: now, leaseExpiresAt: null, updatedAt: now,
+    }).where(and(eq(jobs.runnerId, input.runnerId),
+      input.outcome === "succeeded" ? and(isNull(jobs.cancelRequestedAt), notInArray(jobs.kind, ["business_sync", "business_review"])) : undefined,
+      and(eq(jobs.id, jobId), eq(jobs.leaseToken, input.leaseToken), inArray(jobs.status, activeJobStatuses),
+        gt(sql`julianday(${jobs.leaseExpiresAt})`, sql`julianday(${now})`)))).run());
     if (!result.ok) return err(appError.storage(result.error));
     if (result.value.meta.changes === 0) return err(appError.invalidLease());
     return ok(undefined);
   }
 
   async completeJobByCapability(jobId: string, leaseToken: string, outcome: JobCompletionOutcome, errorCode: string | null, summary: string, now: string): Promise<Result<void, AppError>> {
-    const result = await safeTry(() => this.#database.update(jobs).set({ status: outcome, summary, errorCode, finishedAt: now, leaseExpiresAt: null, updatedAt: now }).where(and(eq(jobs.id, jobId), eq(jobs.leaseToken, leaseToken), inArray(jobs.status, activeJobStatuses),
+    const result = await safeTry(() => this.#database.update(jobs).set({ status: outcome, summary, errorCode, finishedAt: now, leaseExpiresAt: null, updatedAt: now }).where(and(
+      inArray(jobs.kind, ["agent", "github_promotion"]), isNull(jobs.cancelRequestedAt), eq(jobs.id, jobId), eq(jobs.leaseToken, leaseToken), inArray(jobs.status, activeJobStatuses),
       gt(sql`julianday(${jobs.leaseExpiresAt})`, sql`julianday(${now})`))).run());
     if (!result.ok) return err(appError.storage(result.error));
     if (result.value.meta.changes === 0) return err(appError.invalidLease());
@@ -788,6 +820,8 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
   }
 
   async enqueueDueSchedules(now: string): Promise<Result<number, AppError>> {
+    const due = and(eq(schedules.enabled, true), this.businessSchedulesEnabled ? undefined : notInArray(schedules.jobKind, ["business_sync"]),
+      lte(sql`julianday(${schedules.nextRunAt})`, sql`julianday(${now})`));
     // 自己参照する CTE の列は、再帰する SELECT からも同じ名前で参照する。
     const periodColumns = {
       scheduleId: sql<string>`schedule_id`.as("schedule_id"),
@@ -812,7 +846,7 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
         interval: sql<string>`${schedules.interval}`.as("interval"),
         coalescing: sql<string>`${schedules.coalescing}`.as("coalescing"),
         deadlineSeconds: sql<number>`${schedules.deadlineSeconds}`.as("deadline_seconds"),
-      }).from(schedules).where(and(eq(schedules.enabled, true), lte(sql`julianday(${schedules.nextRunAt})`, sql`julianday(${now})`)))
+      }).from(schedules).where(due)
         .unionAll(this.#database.select({ ...periodColumns, periodStart: nextPeriod.as("period_start") })
           .from(sql`due_periods`).where(lte(sql`julianday(${nextPeriod})`, sql`julianday(${now})`))),
     );
@@ -836,7 +870,7 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
       this.#database.select({
         id: sql<string>`${schedules.id}`.as("id"), interval: sql<string>`${schedules.interval}`.as("interval"),
         nextRunAt: sql<string>`${schedules.nextRunAt}`.as("next_run_at"),
-      }).from(schedules).where(and(eq(schedules.enabled, true), lte(sql`julianday(${schedules.nextRunAt})`, sql`julianday(${now})`)))
+      }).from(schedules).where(due)
         .unionAll(this.#database.select({
           id: sql<string>`id`.as("id"), interval: sql<string>`interval`.as("interval"),
           nextRunAt: sql<string>`case interval
@@ -864,7 +898,7 @@ export class D1LifeConsoleRepository implements LifeConsoleRepository {
 
   async markExpiredAndLostJobs(now: string): Promise<Result<void, AppError>> {
     const expiredLease = and(inArray(jobs.status, activeJobStatuses), lte(sql`julianday(${jobs.leaseExpiresAt})`, sql`julianday(${now})`));
-    const externalJobKinds: JobKind[] = ["agent", "github_promotion", "conversation_reply"];
+    const externalJobKinds: JobKind[] = ["agent", "github_promotion", "conversation_reply", "business_review"];
     const result = await safeTry(() => this.#database.batch([
       this.#database.update(jobs).set({ status: "expired", finishedAt: now, updatedAt: now })
         .where(and(eq(jobs.status, "queued"), isNotNull(jobs.deadlineAt), lte(sql`julianday(${jobs.deadlineAt})`, sql`julianday(${now})`))),
