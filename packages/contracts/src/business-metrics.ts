@@ -83,27 +83,24 @@ export const goalForMonth = (goal: BusinessGoal, month: string) =>
     : goal;
 
 export const goalSeries = <T extends Observation>(goal: BusinessGoal, rows: T[]) => {
-  const end
-    = goal.basis === "暦月"
+  const end = goal.basis === "最新値"
+    ? null
+    : goal.basis === "暦月"
       ? new Date(Date.UTC(Number(goal.start.slice(0, 4)), Number(goal.start.slice(5, 7)), 0)).toISOString().slice(0, 10)
       : dayAfter(goal.start, goal.days - 1);
-  const period = goal.basis === "暦月" ? "月初来" : "公開後累計";
-  const series = metricSeries(
-    rows.filter(
-      (r) =>
-        r.metric === goal.metric
-        && r.unit === goal.unit
-        && r.end <= end
-        && (r.period === "日別" ? r.start >= goal.start : r.period === period && r.start === goal.start),
-    ),
-  );
+  const series = metricSeries(rows.filter((r) => {
+    if (r.metric !== goal.metric || r.unit !== goal.unit) return false;
+    if (goal.basis === "最新値") return !goal.seriesKey || seriesKey(r) === goal.seriesKey;
+    const period = goal.basis === "暦月" ? "月初来" : "公開後累計";
+    return r.end <= end! && (r.period === "日別" ? r.start >= goal.start : r.period === period && r.start === goal.start);
+  }));
   // 表示・達成率・週次の判断で、店全体と商品別などの異なる系列を選び分けない。
   const match = series.length === 1 ? series[0] : undefined;
   let total: number | null = null;
   if (match) {
     const { history, latest } = match;
-    if (latest.period === "日別") {
-      const days = (Date.parse(end) - Date.parse(goal.start)) / 86400000 + 1;
+    if (goal.basis !== "最新値" && latest.period === "日別") {
+      const days = (Date.parse(end!) - Date.parse(goal.start)) / 86400000 + 1;
       if (history.length === days && history.every(confirmed))
         total = history.reduce((sum, r) => sum + r.value!, 0);
     } else if (confirmed(latest)) total = latest.value;

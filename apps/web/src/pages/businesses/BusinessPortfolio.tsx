@@ -8,11 +8,12 @@ import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/class-names";
 
-import { goalGap, portfolioEntry, type PortfolioEntry } from "./business-portfolio";
+import { goalGap, portfolioEntry, quantity, type PortfolioEntry } from "./business-portfolio";
 import { BusinessFocus } from "./BusinessFocus";
 import { SaveForm, SettlementMonth } from "./BusinessForms";
 import { RequestUpdate } from "./BusinessSync";
 import { displayTime, field, money } from "./queries";
+import { ReferenceValue } from "./ReferenceValue";
 
 const shortTime = (iso: string) => new Date(iso).toLocaleString("ja-JP", {
   timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit",
@@ -96,20 +97,31 @@ const EntryRow = ({ entry, focus }: { entry: PortfolioEntry; focus: string | und
         <span className="hidden text-muted-foreground @min-[51rem]/list:block">{goal.metric}</span>
       </div>
       <div className="col-span-full row-start-2 grid gap-1 empty:hidden @min-[51rem]/list:col-span-1 @min-[51rem]/list:col-start-2 @min-[51rem]/list:row-start-1">
-        {!focus && action && (
-          <strong className="line-clamp-2 text-base leading-snug font-semibold" title={action.change}>{action.change}</strong>
+        {entry.reference && <ReferenceValue row={entry.reference} />}
+        {entry.canSelect && !focus && (
+          <Link
+            className="relative w-fit text-primary hover:underline"
+            from="/businesses"
+            search={({ month }) => ({ month, id: business.id, view: "edit" })}
+            aria-label={business.name + "の実績を選ぶ"}
+          >
+            実績を選ぶ
+          </Link>
         )}
-        {!focus && (action
-          ? (
-              <span className="hidden text-muted-foreground @min-[51rem]/list:line-clamp-2">{action.hypothesis}</span>
-            )
-          : next && (
-            <span className="hidden text-muted-foreground @min-[51rem]/list:block">
-              次回確認
-              {" "}
-              {shortTime(next.checkAt!)}
-            </span>
-          ))}
+        {total !== null && !focus && (
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <strong>{quantity(total, goal.unit)}</strong>
+            <span className="text-muted-foreground">{"目標 " + quantity(goal.value, goal.unit)}</span>
+          </span>
+        )}
+        {!focus && action && (
+          <strong className="line-clamp-2 leading-snug" title={action.change}>{action.change}</strong>
+        )}
+        {!focus && !action && next && (
+          <span className="hidden text-muted-foreground @min-[51rem]/list:block">
+            {"次回確認 " + shortTime(next.checkAt!)}
+          </span>
+        )}
         {urgent && (
           <span className="text-xs text-destructive">
             期限超過
@@ -126,7 +138,7 @@ const EntryRow = ({ entry, focus }: { entry: PortfolioEntry; focus: string | und
       <div className="col-start-2 row-start-1 text-right @min-[51rem]/list:col-start-3">
         {progress === null
           ? (
-              <span className="text-sm text-muted-foreground">{state}</span>
+              <span className="text-sm text-muted-foreground">{entry.reference ? "—" : state}</span>
             )
           : (
               <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2">
@@ -145,7 +157,7 @@ const EntryRow = ({ entry, focus }: { entry: PortfolioEntry; focus: string | und
           {goalGap(total, goal.value, goal.unit)}
         </span>
       )}
-      {total !== null && !focus && (
+      {(total !== null || entry.reference) && !focus && (
         <span className="col-start-1 row-start-4 text-xs text-muted-foreground @min-[51rem]/list:col-start-5 @min-[51rem]/list:row-start-1 @min-[51rem]/list:text-right @min-[51rem]/list:text-sm">
           <span className="@min-[51rem]/list:hidden">数値更新 </span>
           {changedAt ? <time dateTime={changedAt} title={displayTime(changedAt)}>{shortTime(changedAt)}</time> : "不明"}

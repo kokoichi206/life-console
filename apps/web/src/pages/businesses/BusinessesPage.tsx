@@ -1,6 +1,5 @@
 import {
   japanDate,
-  goalSeries,
   goalForMonth,
   netIncome,
   sourceHealth,
@@ -14,6 +13,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button, buttonVariants } from "../../components/ui/Button";
 import { repositoriesQuery } from "../../features/repositories/queries";
 
+import { goalReading, quantity } from "./business-portfolio";
 import { BusinessActions, BusinessTasks } from "./BusinessActions";
 import { ProfileForm, Section } from "./BusinessForms";
 import { BusinessMetrics, MetricList } from "./BusinessMetrics";
@@ -22,6 +22,7 @@ import { BusinessPortfolio } from "./BusinessPortfolio";
 import { BusinessReview } from "./BusinessReview";
 import { BusinessSync } from "./BusinessSync";
 import { businessQuery, decisionSearch, displayTime, money, views, type Detail } from "./queries";
+import { ReferenceValue } from "./ReferenceValue";
 
 const Summary = ({ business, workspace, month }: Detail & { month: string }) => {
   const rows = workspace.observations.filter((r) => r.businessId === business.id);
@@ -63,23 +64,14 @@ const Summary = ({ business, workspace, month }: Detail & { month: string }) => 
       <div className="divide-y">
         {business.goals.map((goal, i) => {
           const g = goalForMonth(goal, month);
-          const { series: matches, match: series, total, progress } = goalSeries(g, rows);
-          const daily = series?.latest.period === "日別";
+          const { match: series, total, progress, daily, reference, state } = goalReading(g, rows);
           return (
             <div className="grid gap-2 py-3" key={i}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <span className="text-sm font-semibold">{g.metric}</span>
                 <span className="text-xs text-muted-foreground">
                   <strong className="text-base text-foreground tabular-nums">
-                    {!series
-                      ? matches.length
-                        ? "複数の集計"
-                        : "未取得"
-                      : total !== null
-                        ? total.toLocaleString("ja-JP") + " " + g.unit
-                        : daily && series.latest.state === "確認済み"
-                          ? "日別集計待ち"
-                          : series.latest.state}
+                    {total === null ? (reference ? "—" : state) : quantity(total, g.unit)}
                   </strong>
                   {" "}
                   / 目標
@@ -89,7 +81,8 @@ const Summary = ({ business, workspace, month }: Detail & { month: string }) => 
                   {g.unit}
                 </span>
               </div>
-              {series && (
+              {reference && <ReferenceValue row={reference} />}
+              {series && !reference && (
                 <span className="text-xs text-muted-foreground">
                   {series.latest.provider}
                   {" "}
@@ -99,9 +92,7 @@ const Summary = ({ business, workspace, month }: Detail & { month: string }) => 
                   {" "}
                   ・
                   {series.latest.period}
-                  {daily && (total === null
-                    ? "（直近 " + series.latest.end + " は " + (series.latest.state === "確認済み" ? series.latest.value + " " + g.unit : series.latest.state) + "）"
-                    : "の合計")}
+                  {daily && total !== null && "の合計"}
                 </span>
               )}
               {progress !== null && (
@@ -121,11 +112,7 @@ const Summary = ({ business, workspace, month }: Detail & { month: string }) => 
               )}
               <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground">
                 <span>
-                  {g.basis === "暦月" ? g.start.slice(0, 7) : g.start + " から " + g.days + " 日間"}
-                  {" "}
-                  ・
-                  {" "}
-                  {g.comparison}
+                  {g.basis === "最新値" ? "最新値" : (g.basis === "暦月" ? g.start.slice(0, 7) : g.start + " から " + g.days + " 日間") + " " + g.comparison}
                 </span>
                 <span>
                   {series?.delta == null
@@ -278,7 +265,7 @@ export const BusinessesPage = () => {
         <div key={view === "review" ? view : String(search.id) + view}>
           {view === "register"
             ? (
-                <ProfileForm business={undefined} sources={[]} />
+                <ProfileForm business={undefined} sources={[]} rows={[]} />
               )
             : search.id && !business
               ? (
@@ -304,7 +291,7 @@ export const BusinessesPage = () => {
                           ))}
                         </nav>
                         {view === "overview" && <Overview business={business} workspace={workspace} />}
-                        {view === "edit" && <ProfileForm business={business} sources={workspace.sources.filter((source) => source.businessId === business.id)} />}
+                        {view === "edit" && <ProfileForm business={business} rows={workspace.observations.filter((row) => row.businessId === business.id)} sources={workspace.sources.filter((source) => source.businessId === business.id)} />}
                         {view === "metrics" && <BusinessMetrics business={business} workspace={workspace} />}
                         {view === "actions" && <BusinessActions business={business} workspace={workspace} />}
                         {view === "tasks" && <BusinessTasks business={business} workspace={workspace} />}

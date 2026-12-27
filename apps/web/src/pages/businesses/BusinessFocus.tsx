@@ -7,6 +7,7 @@ import { buttonVariants } from "../../components/ui/Button";
 import { goalGap, quantity, type PortfolioEntry } from "./business-portfolio";
 import { RequestUpdate } from "./BusinessSync";
 import { decisionSearch, displayTime, money } from "./queries";
+import { ReferenceValue } from "./ReferenceValue";
 
 const Decision = ({ action, workspace, metric }: { action: Experiment; workspace: BusinessWorkspace; metric: string }) => {
   const { month } = useSearch({ from: "/businesses" });
@@ -76,16 +77,10 @@ export const BusinessFocus = ({ entry, workspace }: { entry: PortfolioEntry; wor
       </div>
       <div className="grid gap-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-          <span>
-            目標期間
-            {" "}
-            {goal.start}
-            {" "}
-            〜
-            {" "}
-            {entry.end}
-          </span>
-          {latest && <span>{latest.subject}</span>}
+          <span>{goal.basis === "最新値" ? "最新値" : "目標期間 " + goal.start + " 〜 " + entry.end}</span>
+          <Link className="text-primary hover:underline" to="/businesses" search={{ month, id: business.id, view: "edit" }}>
+            {entry.canSelect ? "実績を選ぶ" : "目標を編集"}
+          </Link>
         </div>
         <table aria-label="指標ごとの実績" className="w-full text-right tabular-nums">
           <thead className="text-xs text-muted-foreground">
@@ -101,7 +96,7 @@ export const BusinessFocus = ({ entry, workspace }: { entry: PortfolioEntry; wor
               <tr key={index}>
                 <th scope="row" className="py-1.5 text-left font-medium">{row.goal.metric}</th>
                 {row.previous && <td className="py-1.5 pl-2 text-muted-foreground">{quantity(row.previous.value!, row.goal.unit)}</td>}
-                <td className="py-1.5 pl-2 font-semibold">{row.total === null ? state : quantity(row.total, row.goal.unit)}</td>
+                <td className="py-1.5 pl-2 font-semibold">{row.total === null ? (entry.reference ? "—" : state) : quantity(row.total, row.goal.unit)}</td>
                 <td className="py-1.5 pl-2">{quantity(row.goal.value, row.goal.unit)}</td>
               </tr>
             ))}
@@ -119,9 +114,11 @@ export const BusinessFocus = ({ entry, workspace }: { entry: PortfolioEntry; wor
             <span>{goalGap(total, goal.value, goal.unit)}</span>
           </div>
         )}
-        {latest && (
+        {entry.reference && <ReferenceValue row={entry.reference} />}
+        {latest && !entry.reference && (
           <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
             {latest.provider !== business.name && <span>{latest.provider}</span>}
+            <span>{latest.subject}</span>
             {entry.previous && (
               <span>
                 前回
@@ -130,11 +127,7 @@ export const BusinessFocus = ({ entry, workspace }: { entry: PortfolioEntry; wor
               </span>
             )}
             <span>
-              {latest.period}
-              {" "}
-              {latest.end}
-              {" "}
-              まで
+              {latest.period === "時点" ? latest.end + " 時点" : latest.period + " " + latest.end + " まで"}
             </span>
           </div>
         )}
@@ -155,7 +148,7 @@ export const BusinessFocus = ({ entry, workspace }: { entry: PortfolioEntry; wor
         </Link>
       )}
       <div className="grid gap-3 pt-4">
-        {total !== null && (
+        {(total !== null || entry.reference) && (
           <span>
             数値更新
             {" "}

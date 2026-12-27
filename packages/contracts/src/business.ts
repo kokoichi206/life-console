@@ -20,18 +20,25 @@ const note = z.string().trim().min(1).max(2000);
 const month = z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u);
 const amount = z.number().int().nonnegative();
 const timestamp = z.iso.datetime({ offset: true }).transform((value) => new Date(value).toISOString());
-const goal = z
-  .object({
-    metric: label,
-    unit: label,
-    value: z.number().positive(),
+const seriesIdentifier = z.string().min(1).max(4000);
+const goalFields = {
+  metric: label,
+  unit: label,
+  value: z.number().positive(),
+  sourceId: z.uuid().optional(),
+};
+const goal = z.discriminatedUnion("basis", [
+  z.object({ ...goalFields, basis: z.literal("最新値"), seriesKey: seriesIdentifier.optional() }),
+  z.object({
+    ...goalFields,
     basis: z.enum(["暦月", "公開後"]),
     start: z.iso.date(),
     days: z.number().int().positive().max(3650),
     comparison: label,
     repeatMonthly: z.boolean().optional(),
-    sourceId: z.uuid().optional(),
-  })
+    referenceKey: seriesIdentifier.optional(),
+  }),
+])
   .refine(
     (g) => g.basis !== "暦月" || g.start.endsWith("-01"),
     "暦月は月初を指定してください。",
@@ -86,7 +93,6 @@ export const observationSchema = z
   .refine((r) => r.value !== null || ["未確認", "未集計", "対象外"].includes(r.state), "値を入力してください。");
 export type Observation = z.infer<typeof observationSchema>;
 export const observationBatch = z.array(observationSchema).min(1).max(5000);
-const seriesIdentifier = z.string().min(1).max(4000);
 const experiment = z
   .object({
     hypothesis: note,

@@ -1,18 +1,18 @@
-import type { Business, BusinessWorkspace } from "@life-console/contracts";
+import { seriesKey, type Business, type BusinessWorkspace } from "@life-console/contracts";
 import { describe, expect, it } from "vitest";
 
-import { goalGap, portfolioEntry } from "./business-portfolio";
+import { goalGap, goalReading, portfolioEntry } from "./business-portfolio";
 import { decisionSearch, parseBusinessSearch } from "./queries";
 
 const id = "acda443e-25ab-4005-9f4c-45313e629eb8";
 const time = "2026-03-03T00:00:00.000Z";
 const later = "2026-03-04T00:00:00.000Z";
-const business: Business = {
+const business = {
   id, name: "図案", repositoryId: null, createdAt: time, updatedAt: time, policy: "", delegateReview: false,
   goals: ["閲覧", "取得"].map((metric) => ({
-    metric, unit: "回", value: 15, start: "2026-03-01", basis: "暦月", days: 31, comparison: "前回",
+    metric, unit: "回", value: 15, start: "2026-03-01", basis: "暦月" as const, days: 31, comparison: "前回",
   })),
-};
+} satisfies Business;
 const row: BusinessWorkspace["observations"][number] = {
   businessId: id, format: "販売", provider: "店", subject: "図案", metric: "閲覧", unit: "回", period: "月初来",
   start: "2026-03-01", end: "2026-03-02", state: "確認済み", value: 9,
@@ -26,6 +26,32 @@ const entry = (...observations: BusinessWorkspace["observations"]) =>
   portfolioEntry(business, { ...workspace, observations }, "2026-03", Date.parse(time));
 
 describe("事業一覧", () => {
+  it("期間が違う実績は参考値に分け、期間中の確定値が届いたら達成率に切り替える", () => {
+    const snapshot = { ...row, start: row.end, period: "時点" as const };
+    expect(entry(snapshot)).toMatchObject({ reference: snapshot, total: null, progress: null, changedAt: time });
+    expect(entry(snapshot, row)).toMatchObject({ reference: undefined, total: 9, progress: 60 });
+    expect(entry({ ...snapshot, state: "テスト混在" }).reference).toBeUndefined();
+    expect(entry({ ...snapshot, subject: "別商品" }, snapshot)).toMatchObject({ state: "複数の集計", reference: undefined });
+    expect(entry({ ...snapshot, unit: "人" }).reference).toBeUndefined();
+    const provisional = { ...row, state: "暫定" as const, value: 0 };
+    expect(entry(provisional)).toMatchObject({ reference: provisional, total: null });
+  });
+  it("参考値の指定は目標や比較の対象を変えない", () => {
+    const other = { ...row, metric: "表示人数", unit: "人" };
+    expect(entry(other)).toMatchObject({ canSelect: true, reference: undefined });
+    const goal = { ...business.goals[0]!, referenceKey: seriesKey(other) };
+    expect(goalReading(goal, [other])).toMatchObject({ reference: other, progress: null, match: undefined });
+    expect(goalReading(goal, [{ ...other, end: "2026-04-01" }]).reference).toBeUndefined();
+    expect(goalReading(goal, [row, { ...row, subject: "別商品" }, other])).toMatchObject({ reference: other, progress: null });
+    expect(goalReading(goal, [row, other])).toMatchObject({ progress: 60, reference: undefined });
+  });
+  it("最新値の日別は最終日の数値と更新日時を使う", () => {
+    const latest = { ...business, goals: [{ basis: "最新値" as const, metric: "閲覧", unit: "回", value: 15 }] };
+    const daily = { ...row, period: "日別" as const, start: row.end };
+    const observations = [{ ...daily, start: row.start, end: row.start, valueChangedAt: later, value: 6 }, daily];
+    expect(portfolioEntry(latest, { ...workspace, observations }, "2026-01", Date.parse(time)))
+      .toMatchObject({ progress: 60, changedAt: time, previous: { value: 6 } });
+  });
   it("数値更新と最終取得を分け、他の指標や別事業の更新を混ぜない", () => {
     expect(entry(row, { ...row, metric: "取得", valueChangedAt: later }, { ...row, businessId: "別事業" }))
       .toMatchObject({ progress: 60, changedAt: time, fetchedAt: later });
