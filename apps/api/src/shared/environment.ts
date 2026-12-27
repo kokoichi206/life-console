@@ -2,6 +2,7 @@ import { APP_ENV, baseEnvSchema } from "@life-console/env";
 import { z } from "zod";
 
 export const apiEnvironmentSchema = baseEnvSchema.extend({
+  BUSINESS_JOBS_ENABLED: z.enum(["true", "false"]).optional(),
   STRAVA_CLIENT_ID: z.string().regex(/^\d+$/u).optional(),
   STRAVA_CLIENT_SECRET: z.string().min(1).optional(),
   STRAVA_TOKEN_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/u).optional(),

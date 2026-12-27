@@ -1,6 +1,7 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  Store,
   CheckCheck,
   HeartPulse,
   Home,
@@ -24,6 +25,7 @@ const navigation = [
   { to: "/", label: "ホーム", icon: Home },
   { to: "/todos", label: "やること", icon: CheckCheck },
   { to: "/tasks", label: "仕事", icon: ListTodo },
+  { to: "/businesses", label: "事業", icon: Store },
   { to: "/health", label: "健康", icon: HeartPulse },
   { to: "/finance", label: "お金", icon: WalletCards },
 ] as const;

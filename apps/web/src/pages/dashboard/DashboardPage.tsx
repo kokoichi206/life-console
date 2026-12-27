@@ -2,11 +2,12 @@ import type { TaskStatus } from "@life-console/contracts";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { api } from "../../api";
 import { CountBadge, EmptyState, Eyebrow, MetricCard, Panel, SectionHeading, StatusDot } from "../../components/DesignSystem";
 import { LineChart } from "../../components/LineChart";
 import { PageHeader } from "../../components/PageHeader";
 import { Badge } from "../../components/ui/badge";
-import { buttonVariants } from "../../components/ui/Button";
+import { Button, buttonVariants } from "../../components/ui/Button";
 import { AbstinencePanel } from "../../features/abstinence/AbstinencePanel";
 import { collectionCalendarQuery } from "../../features/calendar/queries";
 import { dashboardQuery } from "../../features/overview/queries";
@@ -40,6 +41,7 @@ const HealthItem = ({ healthy, label, detail }: { readonly healthy: boolean; rea
 
 export const DashboardPage = () => {
   const { data } = useSuspenseQuery(dashboardQuery);
+  const businesses = useQuery({ queryKey: ["businesses", "attention"], queryFn: api.businessAttention, refetchInterval: (query) => query.state.data?.some((b) => b.running > 0) ? 60_000 : false });
   const calendar = useQuery(collectionCalendarQuery);
   const preparationIds = new Set(calendar.data?.events.flatMap((event) => event.preparation === null ? [] : [event.preparation.id]));
   const otherTasks = data.todayTasks.filter((task) => !preparationIds.has(task.id));
@@ -61,6 +63,62 @@ export const DashboardPage = () => {
         <Link className={buttonVariants({ variant: "outline" })} to="/finance" hash="expense-entry">支出を記録</Link>
         <Link className={buttonVariants({ variant: "outline" })} to="/operations" hash="note-entry">メモを記録</Link>
       </nav>
+      {businesses.isError && <Button variant="outline" onClick={() => void businesses.refetch()}>事業の確認に失敗しました。再試行</Button>}
+      {!!businesses.data?.length && (
+        <Panel mobileLayout="section" className="mb-4">
+          <SectionHeading eyebrow="BUSINESS" title="事業の確認" action={<Link className={buttonVariants({ variant: "link" })} to="/businesses">一覧</Link>} />
+          <div className="divide-y sm:px-5">
+            {businesses.data.map((b) => (
+              <Link key={b.id} to="/businesses" search={{ id: b.id }} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                <div className="mr-auto grid min-w-0 gap-1 wrap-anywhere">
+                  <strong>{b.name}</strong>
+                  {b.highlights.map((r, i) => (
+                    <span key={i} className="text-xs text-muted-foreground">
+                      {`${r.end.slice(5, 16).replace("T", " ")} ${r.subject} ・ ${r.metric} `}
+                      {r.state === "確認済み" ? `${r.value?.toLocaleString("ja-JP")} ${r.unit}` : r.state}
+                      {r.delta !== null && `（前回差 ${r.delta > 0 ? "+" : ""}${r.delta.toLocaleString("ja-JP")} ${r.unit}）`}
+                    </span>
+                  ))}
+                  {b.decisionTitle && (
+                    <span className="text-xs">
+                      確認する施策 ・
+                      {" "}
+                      {b.decisionTitle}
+                    </span>
+                  )}
+                </div>
+                {b.blocked > 0 && <Badge variant="destructive">{`停止・回答待ち ${b.blocked} 件`}</Badge>}
+                <span className="text-xs text-muted-foreground">{b.changedAt ? "最終取得 " + new Date(b.changedAt).toLocaleDateString("ja-JP") : "未取得"}</span>
+                <span>
+                  進行中
+                  {" "}
+                  {b.running}
+                  {" "}
+                  件
+                </span>
+                <Badge variant="secondary">
+                  判断待ち
+                  {" "}
+                  {b.pending}
+                  {" "}
+                  件
+                </Badge>
+                <Badge variant={b.overdue || b.failures ? "destructive" : "outline"}>
+                  期限超過
+                  {" "}
+                  {b.overdue}
+                  {" "}
+                  件・取得異常
+                  {" "}
+                  {b.failures}
+                  {" "}
+                  件
+                </Badge>
+              </Link>
+            ))}
+          </div>
+        </Panel>
+      )}
       <UpcomingCalendarPanel />
       <AbstinencePanel />
       <AgentQuestions />

@@ -388,6 +388,9 @@ importers:
       '@life-console/domain':
         specifier: workspace:*
         version: link:../domain
+      csv-parse:
+        specifier: ^7.0.2
+        version: 7.0.3
       zod:
         specifier: ^4.5.4
         version: 4.6.7

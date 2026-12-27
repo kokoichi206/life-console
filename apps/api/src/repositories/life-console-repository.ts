@@ -243,7 +243,7 @@ export interface LifeConsoleRepository {
   findLatestJob(kind: JobKind): Promise<Result<LatestJob | null, AppError>>;
   /** lease が有効で実行中のジョブだけを返す。`startedAt` は runner が最初に claim した時刻。 */
   findRunningJobExecution(jobId: string, leaseToken: string, kind: JobKind, now: string): Promise<Result<{ readonly startedAt: string } | null, AppError>>;
-  claimJob(runnerId: string, leaseToken: string, leaseExpiresAt: string, now: string): Promise<Result<Job | null, AppError>>;
+  claimJob(runnerId: string, leaseToken: string, leaseExpiresAt: string, now: string, business?: boolean): Promise<Result<Job | null, AppError>>;
   heartbeatJob(jobId: string, input: JobHeartbeatInput, leaseExpiresAt: string, now: string): Promise<Result<{ readonly cancelRequested: boolean }, AppError>>;
   completeJob(jobId: string, input: CompleteJobInput, now: string): Promise<Result<void, AppError>>;
   completeJobByCapability(jobId: string, leaseToken: string, outcome: JobCompletionOutcome, errorCode: string | null, summary: string, now: string): Promise<Result<void, AppError>>;

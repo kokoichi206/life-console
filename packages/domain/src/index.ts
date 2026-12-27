@@ -22,7 +22,7 @@ export type SourceMappingConnector = typeof sourceMappingConnectors[number];
 export const jobStatuses = ["queued", "claimed", "running", "waiting_for_user", "succeeded", "failed", "canceled", "lost", "expired", "skipped_precondition"] as const;
 export type JobStatus = typeof jobStatuses[number];
 
-export const jobKinds = ["slack_sync", "chatwork_sync", "gmail_sync", "talknote_sync", "reply_drafts", "conversation_reply", "weight_import", "weight_obsidian_export", "finance_import", "nutrition_analysis", "strava_calories_sync", "agent", "github_promotion", "backup", "repository_scan"] as const;
+export const jobKinds = ["slack_sync", "chatwork_sync", "gmail_sync", "talknote_sync", "reply_drafts", "conversation_reply", "weight_import", "weight_obsidian_export", "finance_import", "nutrition_analysis", "strava_calories_sync", "agent", "github_promotion", "backup", "repository_scan", "business_sync", "business_review"] as const;
 export type JobKind = typeof jobKinds[number];
 
 export const stravaCaloriesStatuses = ["pending", "measured", "unavailable"] as const;
@@ -112,3 +112,17 @@ export const calendarEventStatuses = ["active", "canceled"] as const;
 export const tokushimaCollectionDistricts = ["C", "D"] as const;
 export const calendarReminderSlots = ["previous_day", "same_day"] as const;
 export const calendarReminderStatuses = ["scheduled", "delivering", "finished", "canceled", "missed"] as const;
+
+export const metricPeriods = ["日別", "月初来", "公開後累計", "累計", "時点", "期間"] as const;
+export const metricStates = ["未確認", "未集計", "対象外", "暫定", "途中", "確認済み", "テスト混在", "本人確認分"] as const;
+export const businessDecisions = ["実施", "掲載", "修正依頼", "保留", "見送り", "継続", "改善", "停止"] as const;
+export const businessFormats = ["販売", "分配", "動画", "手入力"] as const;
+export const businessOperations = ["調査のみ", "制作のみ"] as const;
+export type BusinessGoal = {
+  metric: string; unit: string; value: number; basis: "暦月" | "公開後";
+  start: string; days: number; comparison: string; repeatMonthly?: boolean | undefined; sourceId?: string | undefined;
+};
+export type MonthlyClosing = {
+  received: number | null; transfer: number | null; listing: number | null; advertising: number | null;
+  production: number | null; minutes: number | null; unattended: number | null; source: string;
+};

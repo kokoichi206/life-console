@@ -1,6 +1,7 @@
 import { taskAreas, taskStatuses, conversationClassifications, connectorKinds, repositoryRoles, sourceScopes, jobStatuses, jobKinds, agentProviders, scheduleIntervals, scheduleCoalescingModes, financeEntryKinds, assetKinds, replyDraftStatuses, mealPhotoVariants, mealPhotoContentTypes, weightSources, orcaStatuses, jobCompletionOutcomes, agentExecutionModes, promotionTargets, sourceMappingConnectors } from "@life-console/domain";
 import { z } from "zod";
 
+import { businessBriefSchema } from "./business";
 import { nutritionEstimateDetailsSchema } from "./nutrition-details";
 
 const isoDateTimeSchema = z.iso.datetime({ offset: true });
@@ -208,6 +209,7 @@ export const runnerHeartbeatSchema = z.object({
 });
 
 export const claimJobSchema = z.object({
+  business: z.boolean().optional(),
   runnerId: identifierSchema,
 });
 
@@ -232,6 +234,7 @@ export const agentReportSchema = completeJobSchema.omit({
 });
 
 export const createAgentJobSchema = z.object({
+  brief: businessBriefSchema.optional(),
   taskId: identifierSchema,
   repositoryId: identifierSchema,
   provider: agentProviderSchema,
@@ -283,7 +286,7 @@ const scheduleFields = {
 export const createScheduleSchema = z.discriminatedUnion("jobKind", [
   z.object({
     ...scheduleFields,
-    jobKind: jobKindSchema.exclude(["reply_drafts", "weight_obsidian_export"]),
+    jobKind: jobKindSchema.exclude(["reply_drafts", "weight_obsidian_export", "business_sync", "business_review"]),
     payload: z.object({}).strict().optional(),
   }),
   z.object({

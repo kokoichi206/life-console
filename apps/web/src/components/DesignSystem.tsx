@@ -16,14 +16,14 @@ export const Panel = ({ className, mobileLayout = "card", ...props }: ComponentP
 );
 
 export const SectionHeading = ({ eyebrow, title, action, className }: {
-  readonly eyebrow: string;
+  readonly eyebrow?: string;
   readonly title: string;
   readonly action?: ReactNode;
   readonly className?: string;
 }) => (
   <div className={cn("flex items-start justify-between gap-4 px-5 pb-4 max-sm:group-data-[mobile-layout=section]/card:flex-wrap max-sm:group-data-[mobile-layout=section]/card:px-0", className)}>
     <div className="space-y-1.5">
-      <Eyebrow className="max-sm:group-data-[mobile-layout=section]/card:hidden">{eyebrow}</Eyebrow>
+      {eyebrow && <Eyebrow className="max-sm:group-data-[mobile-layout=section]/card:hidden">{eyebrow}</Eyebrow>}
       <h2 className="text-base font-semibold tracking-tight max-sm:group-data-[mobile-layout=section]/card:text-xl">{title}</h2>
     </div>
     {action}

@@ -103,7 +103,7 @@ export const createLifeConsoleHandlers = (dependencies: Dependencies) => ({
   listRunners: () => dependencies.jobs.listRunners(),
   registerRunner: (input: RegisterRunnerInput) => dependencies.jobs.registerRunner(input),
   heartbeatRunner: (runnerId: string, orcaStatus: OrcaStatus) => dependencies.jobs.heartbeatRunner(runnerId, orcaStatus),
-  claimJob: (runnerId: string) => dependencies.jobs.claim(runnerId),
+  claimJob: (runnerId: string, business?: boolean) => dependencies.jobs.claim(runnerId, business),
   heartbeatJob: (jobId: string, input: JobHeartbeatInput) => dependencies.jobs.heartbeat(jobId, input),
   completeJob: (jobId: string, input: CompleteJobInput) => dependencies.jobs.complete(jobId, input),
   reportJob: (jobId: string, leaseToken: string, input: { readonly outcome: JobCompletionOutcome; readonly errorCode: string | null; readonly summary: string }) => dependencies.jobs.report(jobId, leaseToken, input),

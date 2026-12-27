@@ -23,6 +23,7 @@ export type RunnerConfig = {
   readonly gmailSearchQuery: string;
   readonly talknoteAccount: string | undefined;
   readonly d1DatabaseName: string | undefined;
+  readonly businessSourcesPath?: string | undefined;
   readonly financeCsvPath: string | undefined;
   readonly heartbeatMilliseconds: number;
   readonly pollMilliseconds: number;
@@ -57,6 +58,7 @@ export const runnerConfig: RunnerConfig = {
   gmailSearchQuery: environment.GMAIL_SEARCH_QUERY,
   talknoteAccount: environment.TALKNOTE_ACCOUNT,
   d1DatabaseName: environment.CLOUDFLARE_D1_DATABASE_NAME,
+  businessSourcesPath: environment.LIFE_CONSOLE_BUSINESS_SOURCES,
   financeCsvPath: environment.FINANCE_CSV_PATH,
   heartbeatMilliseconds: environment.LIFE_CONSOLE_HEARTBEAT_SECONDS * 1_000,
   pollMilliseconds: environment.LIFE_CONSOLE_POLL_SECONDS * 1_000,
