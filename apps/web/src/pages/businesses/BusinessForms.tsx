@@ -1,4 +1,4 @@
-import { japanDate, type Business, type BusinessCommand, type BusinessSource } from "@life-console/contracts";
+import { japanDate, metricSeries, seriesKey, type Business, type BusinessCommand, type BusinessGoal, type BusinessSource, type Observation } from "@life-console/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
@@ -10,6 +10,7 @@ import { NativeSelect } from "../../components/ui/native-select";
 import { Textarea } from "../../components/ui/textarea";
 import { repositoriesQuery } from "../../features/repositories/queries";
 
+import { quantity } from "./business-portfolio";
 import { field, useBusinessCommand } from "./queries";
 
 export const SettlementMonth = ({ month }: { month: string }) => {
@@ -86,13 +87,127 @@ export const Section = ({
   </Panel>
 );
 
-export const ProfileForm = ({ business, sources }: { business: Business | undefined; sources: BusinessSource[] }) => {
+const readGoal = (form: FormData, i: number): BusinessGoal => {
+  const target = {
+    sourceId: field(form, "source" + i) || undefined,
+    metric: field(form, "metric" + i),
+    unit: field(form, "unit" + i),
+    value: Number(field(form, "value" + i)),
+  };
+  const basis = field(form, "basis" + i);
+  if (basis === "最新値") return { ...target, basis, seriesKey: field(form, "series" + i) || undefined };
+  return {
+    ...target, basis: basis === "公開後" ? basis : "暦月",
+    start: field(form, "start" + i),
+    days: Number(field(form, "days" + i)),
+    comparison: field(form, "comparison" + i),
+    repeatMonthly: basis === "暦月" && form.has("repeat" + i),
+    referenceKey: field(form, "reference" + i) || undefined,
+  };
+};
+
+const GoalFields = ({ goal, i, choices }: { goal: BusinessGoal | undefined; i: number; choices: Observation[] }) => {
+  const [basis, setBasis] = useState<BusinessGoal["basis"]>(goal?.basis ?? "最新値");
+  const [selected, setSelected] = useState(goal?.basis === "最新値" ? goal.seriesKey ?? "" : "");
+  const [metric, setMetric] = useState(goal?.metric ?? "");
+  const [unit, setUnit] = useState(goal?.unit ?? "");
+  const periodGoal = goal?.basis === "最新値" ? undefined : goal;
+  const current = basis === "最新値";
+  const pinned = current ? choices.find((row) => seriesKey(row) === selected) : undefined;
+  const options = choices.map((row) => {
+    const amount = row.value === null ? row.unit : quantity(row.value, row.unit);
+    const status = row.state === "確認済み" ? "" : " " + row.state;
+    return (
+      <option key={seriesKey(row)} value={seriesKey(row)}>
+        {row.metric + " " + amount + status + "（" + row.provider + " " + row.subject + " " + row.period + " " + row.end.slice(0, 10) + "）"}
+      </option>
+    );
+  });
+  return (
+    <>
+      <Field label="目標の判定" className={current && choices.length ? "max-sm:col-span-full" : "col-span-full"}>
+        <NativeSelect
+          className="w-full"
+          name={"basis" + i}
+          value={basis}
+          onChange={(e) => setBasis(e.target.value as BusinessGoal["basis"])}
+        >
+          <option>最新値</option>
+          <option>暦月</option>
+          <option>公開後</option>
+        </NativeSelect>
+      </Field>
+      {current && choices.length > 0 && (
+        <Field label="使う実績" className="col-span-2 min-w-0">
+          <NativeSelect className="w-full" name={"series" + i} value={selected} onChange={(e) => setSelected(e.target.value)}>
+            <option value="">指標と単位で照合</option>
+            {options}
+          </NativeSelect>
+        </Field>
+      )}
+      <Field label="指標" className="max-sm:col-span-full">
+        <Input
+          required
+          name={"metric" + i}
+          value={pinned?.metric ?? metric}
+          onChange={(e) => setMetric(e.target.value)}
+          readOnly={!!pinned}
+          placeholder="フォロワー数"
+        />
+      </Field>
+      <Field label="目標値">
+        <Input name={"value" + i} defaultValue={goal?.value} type="number" required min="0.01" step="any" />
+      </Field>
+      <Field label="単位">
+        <Input
+          required
+          name={"unit" + i}
+          value={pinned?.unit ?? unit}
+          onChange={(e) => setUnit(e.target.value)}
+          readOnly={!!pinned}
+          placeholder="人"
+        />
+      </Field>
+      <fieldset className="col-span-full grid grid-cols-2 gap-3 sm:grid-cols-3" hidden={current} disabled={current}>
+        <Field label={basis === "暦月" ? "月初" : "公開日"}>
+          <Input name={"start" + i} type="date" defaultValue={periodGoal?.start ?? japanDate(new Date()).slice(0, 7) + "-01"} required={!current} />
+        </Field>
+        {basis === "公開後"
+          ? (
+              <Field label="公開後の日数">
+                <Input name={"days" + i} type="number" min={1} max={3650} required defaultValue={periodGoal?.days ?? 30} />
+              </Field>
+            )
+          : <input name={"days" + i} type="hidden" value={periodGoal?.days ?? 30} />}
+        <Field label="比較基準">
+          <Input required={!current} name={"comparison" + i} defaultValue={periodGoal?.comparison ?? "前回の集計"} />
+        </Field>
+        <label className="flex items-center gap-2 text-xs" hidden={basis !== "暦月"}>
+          <input type="checkbox" name={"repeat" + i} defaultChecked={periodGoal?.repeatMonthly} />
+          毎月繰り返す
+        </label>
+        {choices.length > 0 && (
+          <Field label="期間の実績がないときの参考値" className="col-span-full min-w-0">
+            <NativeSelect className="w-full" name={"reference" + i} defaultValue={periodGoal?.referenceKey}>
+              <option value="">同じ指標と単位の最新値</option>
+              {options}
+            </NativeSelect>
+          </Field>
+        )}
+      </fieldset>
+    </>
+  );
+};
+
+export const ProfileForm = ({ business, sources, rows }: {
+  business: Business | undefined; sources: BusinessSource[]; rows: Observation[];
+}) => {
+  const choices = metricSeries(rows).map((s) => s.latest).sort((a, b) => b.end.localeCompare(a.end));
   const navigate = useNavigate({ from: "/businesses" });
   const search = useSearch({ from: "/businesses" });
   const repos = useQuery(repositoriesQuery);
   const [indices, setIndices] = useState(() => business?.goals.map((_, i) => i) ?? [0]);
   const [featured, setFeatured] = useState(0);
-  const month = japanDate(new Date()).slice(0, 7);
   return (
     <div className="mx-auto max-w-3xl">
       <Section title={business ? "事業を編集" : "事業を登録"}>
@@ -106,17 +221,7 @@ export const ProfileForm = ({ business, sources }: { business: Business | undefi
               policy: field(form, "policy"),
               repositoryId: field(form, "repositoryId") || null,
               delegateReview: form.has("delegateReview"),
-              goals: [featured, ...indices.filter((index) => index !== featured)].map((i) => ({
-                sourceId: field(form, "source" + i) || undefined,
-                metric: field(form, "metric" + i),
-                unit: field(form, "unit" + i),
-                value: Number(field(form, "value" + i)),
-                basis: field(form, "basis" + i) === "公開後" ? ("公開後" as const) : ("暦月" as const),
-                start: field(form, "start" + i),
-                days: Number(field(form, "days" + i) || 30),
-                comparison: field(form, "comparison" + i),
-                repeatMonthly: field(form, "basis" + i) === "暦月" && form.has("repeat" + i),
-              })),
+              goals: [featured, ...indices.filter((index) => index !== featured)].map((i) => readGoal(form, i)),
             };
             return business ? { kind: "edit", businessId: business.id, profile } : { kind: "register", profile };
           }}
@@ -159,30 +264,7 @@ export const ProfileForm = ({ business, sources }: { business: Business | undefi
                     一覧に表示する指標
                   </label>
                 )}
-                <Field label="指標" className="max-sm:col-span-2">
-                  <Input required name={"metric" + i} defaultValue={g?.metric} placeholder="売上" />
-                </Field>
-                <Field label="目標値">
-                  <Input name={"value" + i} defaultValue={g?.value} type="number" required min="0.01" step="any" />
-                </Field>
-                <Field label="単位">
-                  <Input required name={"unit" + i} defaultValue={g?.unit} placeholder="円" />
-                </Field>
-                <Field label="期間">
-                  <NativeSelect className="w-full" name={"basis" + i} defaultValue={g?.basis}>
-                    <option>暦月</option>
-                    <option>公開後</option>
-                  </NativeSelect>
-                </Field>
-                <Field label="月初または公開日">
-                  <Input name={"start" + i} type="date" defaultValue={g?.start ?? month + "-01"} required />
-                </Field>
-                <Field label="公開後の日数">
-                  <Input name={"days" + i} type="number" min={1} max={3650} defaultValue={g?.days ?? 30} />
-                </Field>
-                <Field className="col-span-2" label="比較基準">
-                  <Input required name={"comparison" + i} defaultValue={g?.comparison ?? "前回の集計"} />
-                </Field>
+                <GoalFields goal={g} i={i} choices={choices} />
                 {sources.length > 0 && (
                   <Field label="更新の依頼先" className="col-span-full">
                     <NativeSelect className="w-full" name={"source" + i} defaultValue={g?.sourceId}>
@@ -191,10 +273,6 @@ export const ProfileForm = ({ business, sources }: { business: Business | undefi
                     </NativeSelect>
                   </Field>
                 )}
-                <label className="col-span-2 flex items-center gap-2 text-xs">
-                  <input type="checkbox" name={"repeat" + i} defaultChecked={g?.repeatMonthly} />
-                  暦月の目標を開始月から毎月繰り返す
-                </label>
                 {indices.length > 1 && (
                   <Button
                     type="button"

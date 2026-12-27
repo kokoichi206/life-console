@@ -111,11 +111,12 @@ const DecisionHistory = ({ action, business, workspace }: Detail & { action: Exp
           && other.performedAt <= (firstDeadline(action) ?? new Date().toISOString())
           && (firstDeadline(other) ?? new Date().toISOString()) >= action.performedAt!,
       );
-  const series = experimentSeries(action, workspace.observations.filter((r) => r.businessId === business.id));
+  const observations = workspace.observations.filter((r) => r.businessId === business.id);
+  const series = experimentSeries(action, observations);
   const rows = series.length === 1 ? series[0]!.history : [];
   const effects = experimentEffect(action, rows);
   const evidence = [
-    ...describeGoals(business, japanDate(new Date()).slice(0, 7)),
+    ...describeGoals(business, japanDate(new Date()).slice(0, 7), observations),
     ...(overlap ? ["他の施策と期間が重複。単独の効果は未確認。"] : []),
     ...(effects.length ? effects : metricSeries(rows).map(describeMetric)),
   ].join("\n");

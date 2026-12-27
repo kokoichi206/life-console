@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { BusinessGoal, Observation } from "./business";
+import { businessSchema, type BusinessGoal, type Observation } from "./business";
 import { parseBusinessCsv } from "./business-csv";
 import { goalForMonth, goalSeries, hourlyIncome, metricSeries, netIncome, planImport, saleRevenue, seriesKey } from "./business-metrics";
 import { comparisonSuggestions, experimentEffect } from "./business-review";
@@ -32,6 +32,25 @@ const row: Observation = {
 };
 const progressFor = (target: BusinessGoal, rows: Observation[]) => goalSeries(target, rows).progress;
 describe("事業の集計", () => {
+  it("最新値の目標は開始日も初回の値も不要で、記録した総数をそのまま使う", () => {
+    const target = { basis: "最新値", metric: "読者数", value: 100, unit: "人" } as const;
+    expect(businessSchema.safeParse({
+      name: "読書会", policy: "", repositoryId: null, delegateReview: false, goals: [target],
+    }).success).toBe(true);
+    const latest = { ...row, period: "時点" as const, start: row.end, metric: target.metric, unit: "人", value: 35 };
+    const older = { ...latest, start: row.start, end: row.start, value: 10, fetchedAt: "2026-02-28T00:00:00.000Z" };
+    expect(goalSeries(target, [latest])).toMatchObject({ total: 35, progress: 35 });
+    expect(goalSeries(target, [latest, older])).toMatchObject({ total: 35, progress: 35, match: { delta: 25 } });
+    expect(progressFor(target, [older, { ...latest, value: 0 }])).toBe(0);
+    expect(progressFor(target, [older, { ...latest, state: "暫定" }])).toBeNull();
+    expect(progressFor(target, [{ ...latest, unit: "件" }])).toBeNull();
+    expect(progressFor(target, [{ ...latest, period: "日別" }])).toBe(35);
+    const other = { ...latest, subject: "別の会", value: 60 };
+    expect(progressFor(target, [latest, other])).toBeNull();
+    const selected = { ...target, seriesKey: seriesKey(other) };
+    expect(progressFor(selected, [latest, other])).toBe(60);
+    expect(progressFor(selected, [latest])).toBeNull();
+  });
   it("販売の備考を捨て、集計と取得の日時を分け、異常行を元の行番号で返す", () => {
     const header = "販売先,対象,開始日,終了日,集計区分,指標,値,単位,状態,画面の集計日時,取得時間帯,出典,備考";
     const sale
@@ -151,8 +170,8 @@ describe("事業の集計", () => {
     const march = { ...row, start: "2026-03-01", end: "2026-03-10" };
     expect(progressFor(goalForMonth(monthly, "2026-03"), [march])).toBe(10);
     expect(progressFor(goalForMonth(goal, "2026-03"), [march])).toBeNull();
-    expect(goalForMonth(monthly, "2026-01").start).toBe(goal.start);
-    expect(goalForMonth({ ...monthly, basis: "公開後" }, "2026-03").start).toBe(goal.start);
+    expect(goalForMonth(monthly, "2026-01")).toEqual(monthly);
+    expect(goalForMonth({ ...monthly, basis: "公開後" }, "2026-03")).toMatchObject({ start: goal.start });
   });
   it.each(["日別", "期間"] as const)("日付だけの集計は実施日・確認日の一部を切り出さない（%s）", (period) => {
     const action = { metric: row.metric, performedAt: time, checkAt: "2026-02-23T00:00:00.000Z" };

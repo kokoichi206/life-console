@@ -1,6 +1,7 @@
 import {
   confirmed,
   japanDate,
+  goalSeries,
   hourlyIncome,
   metricPeriods,
   metricSeries,
@@ -275,8 +276,15 @@ const Closing = ({ business, workspace }: Detail) => {
   );
 };
 
-const RecordMetric = ({ business }: Pick<Detail, "business">) => {
+const RecordMetric = ({ business, rows }: { business: Detail["business"]; rows: Observation[] }) => {
   const [sales, setSales] = useState(false);
+  const goal = business.goals[0]!;
+  const latest = goal.basis === "最新値" ? goalSeries(goal, rows).match?.latest : undefined;
+  const previous = latest?.format === "手入力" ? latest : undefined;
+  const [period, setPeriod] = useState<Observation["period"]>(
+    goal.basis === "最新値" ? (previous?.period ?? "時点") : goal.basis === "公開後" ? "公開後累計" : "月初来",
+  );
+  const singleDay = sales || period === "時点" || period === "日別";
   const today = japanDate(new Date());
   return (
     <Section title="実績を記録">
@@ -304,8 +312,8 @@ const RecordMetric = ({ business }: Pick<Detail, "business">) => {
                 provider: field(form, "provider"),
                 subject: field(form, "subject"),
                 start,
-                end: sales ? start : field(form, "end"),
-                period: sales ? "日別" : (field(form, "period") as Observation["period"]),
+                end: singleDay ? start : field(form, "end"),
+                period: sales ? "日別" : period,
                 metric: sales ? "売上" : field(form, "metric"),
                 value: sales
                   ? saleRevenue(Number(field(form, "paid")), Number(field(form, "self")), Number(field(form, "refund")))
@@ -324,13 +332,28 @@ const RecordMetric = ({ business }: Pick<Detail, "business">) => {
       >
         <div className="grid grid-cols-2 gap-3">
           <Field label="入力元・販売先">
-            <Input name="provider" required />
+            <Input name="provider" required defaultValue={sales ? undefined : previous?.provider} />
           </Field>
           <Field label="集計対象">
-            <Input name="subject" required />
+            <Input name="subject" required defaultValue={sales ? undefined : previous?.subject} />
           </Field>
-          <Field label={sales ? "販売日" : "開始日"}>
-            <Input required name="start" type="date" defaultValue={sales ? today : today.slice(0, 7) + "-01"} />
+          {!sales && (
+            <Field label="集計区分">
+              <NativeSelect name="period" value={period} onChange={(e) => setPeriod(e.target.value as Observation["period"])}>
+                {metricPeriods.map((p) => <option key={p}>{p}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
+          <Field label={sales ? "販売日" : singleDay ? "記録日" : "開始日"}>
+            <Input
+              required
+              key={period}
+              name="start"
+              type="date"
+              defaultValue={singleDay
+                ? today
+                : goal.basis === "公開後" && period === "公開後累計" ? goal.start : today.slice(0, 7) + "-01"}
+            />
           </Field>
           {sales
             ? (
@@ -348,19 +371,11 @@ const RecordMetric = ({ business }: Pick<Detail, "business">) => {
               )
             : (
                 <>
-                  <Field label="終了日">
-                    <Input required name="end" type="date" defaultValue={today} />
-                  </Field>
-                  <Field label="集計区分">
-                    <NativeSelect name="period" defaultValue="月初来">
-                      {metricPeriods.map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                  <p className="col-span-2 text-xs text-muted-foreground">
-                    暦月の目標には「月初来」、公開後の目標には「公開後累計」を選びます。「日別」は全日分が確定した時だけ合計します。「累計」「時点」「期間」は推移の確認用です。
-                  </p>
+                  {!singleDay && (
+                    <Field label="終了日">
+                      <Input required name="end" type="date" defaultValue={today} />
+                    </Field>
+                  )}
                   <Field label="状態">
                     <NativeSelect name="state" defaultValue="確認済み">
                       {metricStates.map((s) => (
@@ -369,18 +384,18 @@ const RecordMetric = ({ business }: Pick<Detail, "business">) => {
                     </NativeSelect>
                   </Field>
                   <Field label="指標" className="col-span-2">
-                    <Input name="metric" required list="business-metrics" />
+                    <Input name="metric" required list="business-metrics" defaultValue={goal.metric} />
                   </Field>
                   <datalist id="business-metrics">
-                    {business.goals.map((g) => (
-                      <option key={g.metric} value={g.metric} />
+                    {[...new Set(business.goals.map((g) => g.metric))].map((metric) => (
+                      <option key={metric} value={metric} />
                     ))}
                   </datalist>
                   <Field label="値">
                     <Input type="number" step="any" name="value" />
                   </Field>
                   <Field label="単位">
-                    <Input name="unit" required />
+                    <Input name="unit" required defaultValue={goal.unit} />
                   </Field>
                 </>
               )}
@@ -389,7 +404,7 @@ const RecordMetric = ({ business }: Pick<Detail, "business">) => {
           <Input type="datetime-local" name="observedAt" />
         </Field>
         <Field label="出典">
-          <Input name="source" required />
+          <Input name="source" required defaultValue={sales ? undefined : previous?.source} />
         </Field>
       </SaveForm>
     </Section>
@@ -419,7 +434,7 @@ export const BusinessMetrics = ({ business, workspace }: Detail) => {
       </div>
       <div className="grid min-w-0 gap-4">
         <CsvImport business={business} rows={rows} />
-        <RecordMetric business={business} />
+        <RecordMetric business={business} rows={rows} />
       </div>
     </div>
   );
