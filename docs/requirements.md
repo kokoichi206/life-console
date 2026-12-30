@@ -1,12 +1,10 @@
 # Life Console 要件定義
 
-更新日: 2026-09-11
-
-状態: Grok、Claude Code / Fable の設計レビューと技術選定を反映済み
+本人が必要とする結果と、変更しても守る条件を記す。現行の操作は [機能と操作](features.md)、実装の分担は [システム構成と設計判断](architecture.md)、当初の対象範囲と設計レビューは [初期の開発計画](design/initial-plan.md) を参照する。
 
 ## 1. 目的
 
-仕事、お金、体重、食事、agent の実行状況を一か所で管理する、自分専用のダッシュボードを作る。情報を見るだけではなく、その場で記録、整理、タスク化、agent の起動まで進められることを目指す。
+日々の記録と、自分の判断を待つ仕事や事業を一か所で扱う。外出先では食事や体重をすぐ記録でき、机に戻ったときは元の会話や実績を見て、返信するか、作業を任せるか、次の施策を試すかを決められるようにする。
 
 ### 1.1 仕事
 
@@ -40,7 +38,6 @@
 
 - デスクトップのダッシュボードでは、仕事の整理、agent と runner の監視、金融と健康の分析を行う。
 - モバイルでは、食事、体重、支出、メモを短時間で記録し、最低限の状態を確認する。
-- 最初から Android native を作らず、レスポンシブ Web から始める。必要になった PWA 機能だけを段階的に追加する。
 - 食事写真は Android の端末内で背景を自動抽出・ぼかし処理し、保存後も Android・Web で元画像とぼかし画像を切り替えて表示する。料理をタップして領域指定する操作は挟まない。元画像の背景をサーバーへ送ることは許容する（本人による要件確認・実装依頼、2026-11-14）。DB は既存写真にぼかし専用の子テーブルを関連付ける。詳細は [食事写真の背景ぼかし](meal-photo-blur.md)。
 
 ### 1.5 公開方針
@@ -61,7 +58,17 @@
 
 ## 2. 基本方針
 
-- 利用者は本人 1 人とする。
+### 変更時に優先すること
+
+| 判断に迷う場面 | 優先すること | 確認例 |
+| --- | --- | --- |
+| 外部処理を待つと記録が止まる | 本人がその場で残せること | Mac が停止中でも食事を保存できる |
+| 本人の入力と自動処理が重なる | 本人の入力を保持すること | 返信案を再生成しても編集中に保存した本文が消えない |
+| 操作の結果や数値が確定していない | 本人が根拠を確認して判断できること | 未取得の売上を 0 円と表示せず、結果不明の返信を自動で再送しない |
+
+### 利用者と管理範囲
+
+- 記録を管理するのは本人 1 人。健康ページの共有先には閲覧だけを許可する。
 - ダッシュボードをタスク管理の source of truth とする。
 - GitHub への昇格は一方向のコピーと逆リンクにする。GitHub 側の状態は読み取り専用でミラーし、双方向同期は行わない。
 - 同期はリアルタイムでなくてよい。無料枠、安定性、外部サービスへの負荷を優先する。
@@ -71,11 +78,15 @@
 - agent の session、terminal、worktree は自動削除しない。
 - job のスケジュールと状態は D1 を正とする。Orca Automations を第二のスケジューラにはしない。
 
-## 3. Source of truth
+## 3. 記録の管理元
 
-| 対象 | Source of truth |
+表示名が似ていても、操作する記録や数値の意味が異なる場合は [用語と判断例](glossary.md) を参照する。
+
+| 対象 | 管理元 |
 |---|---|
 | タスク | Life Console の D1 |
+| GitHub の PR・Issue の状態 | GitHub。本人への確認依頼とその対応状況は Life Console の D1 |
+| 事業の目標・実績・施策・判断 | Life Console の D1。原稿や成果物は制作先に置く |
 | schedule / job 状態 | Life Console の D1 |
 | 食事の入力事実 | D1 と R2 |
 | 食事の栄養推定 | D1 の派生レコード |
@@ -88,70 +99,13 @@
 
 体重 CSV の実体は別リポジトリにある。公開コードには絶対パスを書かず、runner の非公開設定から解決する。
 
-## 4. 採用技術
+## 4. 構成上の制約
 
-### 4.1 全体構成
+- Web と API を同じ Worker から配信する。画面 URL は SPA で扱い、API は `/api/v1` 以下に分ける。
+- Web と API で入出力の型を共有し、Android や runner からも HTTP で利用できるようにする。
+- 外部 CLI やエージェントの実行は本人の Mac に置く。Mac へ接続するための受信用ポートは開けない。
 
-`pnpm workspace` の monorepo とし、Web、API、runner、共有 schema を分ける。
-
-```text
-life-console/
-├── apps/
-│   ├── web/        Vite + React の SPA
-│   ├── api/        Hono + Cloudflare Workers
-│   └── runner/     TypeScript + launchd
-└── packages/
-    ├── domain/     名前付きの候補値と共通の列挙型
-    ├── contracts/  Zod schema と共有型
-    └── db/         Drizzle schema と migration
-```
-
-| 領域 | 採用技術 |
-|---|---|
-| 言語 | TypeScript strict mode |
-| パッケージ管理 | pnpm workspace |
-| Web build | Vite |
-| UI | React |
-| Routing | TanStack Router |
-| Server state | TanStack Query |
-| API | Hono |
-| Web 向け型付き API client | Hono RPC |
-| 境界 schema | Zod |
-| ORM / migration | Drizzle ORM / Drizzle Kit |
-| Hosting | Cloudflare Workers Static Assets |
-| API runtime | Cloudflare Workers |
-| DB | Cloudflare D1 |
-| 写真 | Cloudflare R2 |
-| 本人認証 | Cloudflare Access |
-| Local executor | TypeScript 製 runner + launchd |
-| Agent adapter | Orca CLI |
-
-TanStack Start は採用しない。現時点で SSR と server functions は不要であり、Workers Free の CPU 上限を考えて SPA と薄い API に分ける。
-
-### 4.2 Web と API の接続
-
-TanStack Router と Hono を直接結合しない。それぞれの責務は次の通り。
-
-- TanStack Router: 画面 URL、検索条件、loader、画面遷移
-- TanStack Query: API データの取得、キャッシュ、mutation
-- Hono RPC: Hono API の入力型とレスポンス型を TypeScript client へ共有
-- Hono: `/api/v1` 以下の HTTP/JSON API
-
-`apps/api` が Hono app の型を export し、`apps/web` は `hc<AppType>()` から型付き client を作る。TanStack Query の query function と mutation function から Hono client を呼び、TanStack Router の loader では Query の `ensureQueryData` を使う。
-
-Hono RPC は tRPC に近い開発体験を提供するが、通信は通常の HTTP/JSON とする。runner、curl、将来の Android client からも同じ API を利用できる。
-
-Android native を追加する場合、TypeScript の Hono RPC 型は直接使えない。`packages/contracts` の schema から OpenAPI を生成し、Kotlin client を作る。MVP では OpenAPI 生成まで実装しない。
-
-### 4.3 Cloudflare 上の配信
-
-- Web は Workers Static Assets から SPA として配信する。
-- SPA の static assets と Hono Worker は一つの Cloudflare deployment として配信する。
-- static asset に一致しない画面 URL は `index.html` へ戻す。
-- Worker を先に実行するのは `/api/*` だけとする。
-- API は `/api/v1` から始める。
-- SSR は行わない。
-- チャット解析、画像解析、ローカル CLI、coding agent などの重い処理は Mac の runner で実行する。
+[Web と API の接続](architecture.md#web-と-api-の接続) と [サーバーの責務](agent-rules/server-boundaries.md) を参照する。
 
 ## 5. 公開範囲とデータ保護
 
@@ -166,8 +120,9 @@ Android native を追加する場合、TypeScript の Hono RPC 型は直接使�
 
 ### 5.2 公開しないもの
 
-- Slack、Chatwork、Talknote の本文、ID、token、Cookie
+- Slack、Chatwork、Gmail、Talknote の本文、ID、token、Cookie
 - タスク本文と元会話
+- 事業名、実績、施策、判断、売上明細
 - 金融取引、口座、残高、資産、負債
 - 体重、食事写真、食事メモ、栄養推定
 - チャンネル・ルームとリポジトリの対応表
@@ -188,6 +143,14 @@ Android native を追加する場合、TypeScript の Hono RPC 型は直接使�
 - 収支、純資産、体重の直近推移を表示する。
 - 食事、体重、支出、メモをすぐ追加できる導線を置く。
 
+#### ごみ収集の管理・通知（2026-10-08 の追加要求）
+
+本人が指定した自治体のごみ収集日を、将来の予定連携・準備・通知を見越した設計で管理する。初回は徳島市の年度別公式資料に基づく。私生活の既存タスクと Web Push を共用し、予定の変更・中止と未送信通知の更新を連動させる。詳細な適用範囲、日程の出典、準備の保存、通知の期限・制約は [収集カレンダー](calendar.md) を参照する。本人の住所・建物名をリポジトリへ記録しない。
+
+#### ホームの予定と準備（2026 年 10 月 9 日）
+
+本人の実装指示により、ホームに今日・明日の予定と必要な準備をまとめて表示する。予定の取り込みだけで全件を準備タスクにせず、必要な回へ準備を追加する。初回の表示対象はごみ収集とし、外部カレンダー同期は別途扱う。
+
 ### 6.2 仕事とタスク
 
 - Slack、Chatwork、Talknote から、メンションと必要な会話を定期取得する。
@@ -196,10 +159,10 @@ Android native を追加する場合、TypeScript の Hono RPC 型は直接使�
 - タスクの作成、編集、期限設定、状態変更、完了ができる。
 - 元会話への参照を保持する。
 - タスクを GitHub Issue または非公開の GitHub Project 4 へ昇格できる。
-- GitHub Project 4 への書き込みは専用 skill から行う。既存の read-only skill だけでは足りないため、昇格用 skill を別途作る。
+- GitHub Project 4 への書き込みは専用 skill から行う。対象と操作の条件は [昇格用スキル](../.agents/skills/github-task-promotion/SKILL.md) を参照する。
 - GitHub へ昇格したタスクにも、ダッシュボード側の ID と逆リンクを保持する。
 
-2026-09-06 追加: Gmail は `gog`、Talknote は `tn` を使って取り込む。資格情報は引き続き本人の Mac で保持する。
+2026 年 9 月 6 日の追加要件として、Gmail は `gog`、Talknote は `tn` を使って取り込む。資格情報は引き続き本人の Mac で保持する。
 
 - 取得した連絡から返信下書きを生成し、仕事から開ける一覧に表示する。アプリ内で編集・保存・コピーできるようにする。
 - 既に本人が返信した連絡には下書きを出さない。受信だけでなく本人の送信履歴・返信先・内容を照合し、別件の発言を返信済みの根拠にしない。
@@ -207,19 +170,25 @@ Android native を追加する場合、TypeScript の Hono RPC 型は直接使�
 - 下書きの生成を送信の許可と解釈しない。外部サービスへの送信や Gmail の下書き作成は、この追加要件の対象外。
 - 手動編集した本文を再生成で失わない。再確認で返信済みになったものは通常の一覧から外す。
 
-現在の機能は [機能と操作](features.md#仕事)、認証の前提は [運用上の注意](operations.md#外部サービスとファイル連携) を参照する。Talknote の実データ検証は本人セッションの再認証待ち。
+現在の機能は [機能と操作](features.md#仕事)、認証の前提は [運用上の注意](operations.md#外部サービスとファイル連携) を参照する。
 
-2026-09-06 更新: 機能追加のたびにサイドバーを増やさず、仕事の流れに沿って画面をまとめる。
+#### 仕事の画面構成
 
-- 主要なナビゲーションは『ホーム・仕事・健康・お金』。『同期・実行状況』は補助導線に置く。
-- 『仕事』に受信箱とタスクを置く。会話詳細で本文、返信下書き、タスク化、関連タスク、実行経過を扱う。返信下書きは独立したナビゲーション項目にしない。
+2026 年 9 月 6 日の方針に沿って、同じ仕事の流れに属する機能はサイドバーの項目を増やさずにまとめる。
+
+- 主要なナビゲーションは『ホーム』『やること』『仕事』『事業』『健康』『お金』。『同期・実行状況』は補助導線に置く。
+- 『仕事』に受信箱、タスク、自分の確認待ちを置く。会話詳細で本文、返信下書き、タスク化、関連タスク、実行経過を扱う。返信下書きは独立したナビゲーション項目にしない。
 - サービス・期間・対応状況による絞り込みを受信箱内に置く。切り替えでサイドバーと仕事の見出しを再マウントせず、編集中の下書きを保持する。
 - 要対応の会話を対応不要・参考情報に分類したら、保存成功時に再取得を待たず一覧から除き、次に並ぶ会話を選択する。末尾なら残りの先頭を選び、残りがなければ選択を解除する。選択先は URL に反映し、保存失敗時は一覧と選択を変えずエラーを表示する。
-- 一覧・詳細を扱う画面は表示領域の高さに収め、見出し・タブ・フィルターをスクロール領域の外に置く。『仕事』では受信箱／タスクの切り替えとサービス・期間・対応状況を上部に固定し、会話一覧・詳細・タスクのコンテンツ領域だけをスクロールさせる。同期履歴の展開でも上部の操作欄を動かさない。
+- 一覧・詳細を扱う画面は表示領域の高さに収め、見出し・タブ・フィルターをスクロール領域の外に置く。『仕事』では画面内のタブとサービス・期間・対応状況を上部に固定し、会話一覧・詳細・タスクのコンテンツ領域だけをスクロールさせる。同期履歴の展開でも上部の操作欄を動かさない。
 - スクロール領域の高さは親の残り領域で決める。ヘッダーの高さを推測した固定値で計算せず、スクロールバーの出入りによる横幅の変化と、末端でのページ全体へのスクロール連鎖を防ぐ。
 - gog CLI の空き時間を使った日程候補の返信案を作成できる。本人が指定した期間・時間帯・所要時間と、相手が提示した条件を照合する。
 - 現在の対象は Gmail と同じアカウントのメインカレンダー。平日の日本時間を扱い、他カレンダー・祝日・移動時間・相手の予定は未確認と明示する。取得失敗を空きとみなさない。
 - 予定の件名・参加者はモデルに渡さない。確認範囲と取得日時を記録し、候補提案と参加確約を区別する。予定の予約・作成・招待承諾はこの要件に含めない。
+
+#### PR・Issue の本人確認待ち
+
+『仕事』に『自分の確認待ち』を追加する。本人の行動・対象・判断材料・情報の鮮度を表示し、元の GitHub で対応した後に対応済みを記録する。新規依頼は既存の Web Push で通知する。取得元は Orca の巡回を想定し、重複取り込み・観測更新・明示的な解消を受け付ける。既存の agent への質問・回答とは別に扱う。詳細は [表示の目的と取り込み仕様](work-confirmations.md) を参照する。
 
 ### 6.3 会話ソースとリポジトリ
 
@@ -326,25 +295,18 @@ Orca を経由しない暗黙的な fallback は設けない。Orca が使えな
 
 ### 6.8 モバイル
 
-最初はレスポンシブ Web だけを作る。写真入力は保存済み写真の選択用の `<input type="file" accept="image/*">` と、カメラ撮影用の `capture="environment"` を付けた入力を使い分け、実際の記録時間と操作数を測る。
+- Web は端末の幅に合わせ、保存済み写真の選択とカメラ撮影の両方から食事を記録できるようにする。
+- Android では食事の撮影から編集までをアプリ内で行い、ホーム画面から体重の推移や収集予定を確認できるようにする。対象の機能と接続先は [Android](../clients/android/README.md) を参照する。
 
-必要になった順に次を追加する。
+### 6.9 事業
 
-1. Web App Manifest と install 対応
-2. 食事、体重、支出への home screen shortcut
-3. Web Push
-4. Web Share Target
-5. IndexedDB を使った offline outbox
+本人が複数の事業を見比べ、次に時間を使う事業と施策を選べるようにする。
 
-モバイルでは、食事、体重、支出、メモの入力と最小限の確認だけを扱う。会話分類、リポジトリ設定、agent 起動、金融の突合はデスクトップ画面で行う。
+- [事業の比較と再評価](https://github.com/kokoichi206/life-console/pull/170) では、目標と実績を同じ一覧で比較し、施策の実施前後と判断をたどれるようにする。AI の提案を採用するかは本人が判断する。
+- [最新値による比較](https://github.com/kokoichi206/life-console/pull/172) では、読者数などの総数を初回の取得から目標と比較できるようにする。開始日や初回値の入力を求めない。期間中の実績を評価する目標では、対象期間が合わない数値から達成率を出さない。
+- 数値の更新と取得の時刻を区別し、取得元を指定した指標は一覧から更新を依頼できるようにする。
 
-次のいずれかが実際に問題になった場合、Android native の薄い記録 client を追加する。
-
-- PWA の撮影または共有導線が原因で、週単位の記録漏れが起きる。
-- offline outbox で再現可能な欠損が起きる。
-- home screen widget が shortcut では代替できない。
-- 体重などの source of truth を Health Connect に移す。
-- Cloudflare Access の再ログインが日常利用を妨げる。
+[集計方法の判断](architecture.md#事業の目標ごとに集計方法を分ける) と [実績を更新する手順](businesses.md#定期取得と実行の切り替え) を参照する。
 
 ## 7. 定期実行基盤
 
@@ -360,7 +322,7 @@ Orca を経由しない暗黙的な fallback は設けない。Orca が使えな
 
 Cloudflare Cron Trigger は一つだけ使う。schedule ごとに Cron Trigger を増やさない。runner に外部から接続する port は開けず、Mac から Cloudflare への outbound 通信だけを使う。
 
-Orca Automations で既に動いている job はそのまま残す。D1 に job を作る処理は runner が実行し、同じ処理を Orca Automations と二重管理しない。
+Orca Automations で既に動いている job はそのまま残す。定期実行の対象になったジョブは Worker が D1 に登録し、runner が取得して実行する。同じ処理を Orca Automations と二重管理しない。
 
 ### 7.2 Schedule
 
@@ -394,9 +356,9 @@ job は次の状態を持つ。
 | `canceled` | ユーザーが中止した |
 | `lost` | lease が切れ、実行主体を確認できない |
 | `expired` | deadline を過ぎ、実行しなかった |
-| `skipped_precondition` | 端末接続などの実行条件が揃わず、異常として扱わずに見送った |
+| `skipped_precondition` | 端末接続などの実行条件が揃わず見送った。事業の定期取得では取得失敗として扱う |
 
-### 7.4 Claim、lease、重複防止
+### 7.4 実行権と重複防止
 
 - claim は `queued` を条件にした一つの更新で行う。
 - lease には世代を表す fencing token を持たせる。
@@ -420,7 +382,7 @@ job は次の状態を持つ。
 
 connector ごとに watermark を保存し、前回の成功位置から再開する。Mac の停止後も「直近 1 時間」ではなく watermark から取得する。
 
-### 7.5 Cancel と完了報告
+### 7.5 中止と完了報告
 
 - cancel 要求は job heartbeat の応答で runner に返す。
 - cancel は実行の追跡と子プロセスを止めるが、agent session と worktree は削除しない。
@@ -429,30 +391,15 @@ connector ごとに watermark を保存し、前回の成功位置から再開�
 - 報告がないまま idle になった場合、成功とは判定しない。
 - Orca が到達不能な場合は、runner の異常とは分けて表示する。
 
-### 7.6 初期の実行間隔
+## 8. 認証とログの扱い
 
-| 対象 | 初期値 |
-|---|---|
-| runner の job poll | 1〜5 分。実測後に固定 |
-| Slack / Chatwork | 1 時間ごと |
-| GitHub | 1 時間ごと |
-| 体重 | 手動または日和見実行 |
-| 食事の登録 | 即時 |
-| 食事の栄養解析 | 写真またはメモのある食事の保存時に予約。runner の次回ポーリングで実行 |
-| Strava の消費 kcal | 2 時間ごとに直近 30 日。初回は下限日まで 90 日ずつ遡る。『運動を同期』で明示的に予約。画面表示は DB 読み取りだけ |
-| 金融取引 | 1 日ごと |
-| 資産残高 | 1 週間ごと、または手動 |
-| ローカルリポジトリ一覧 | 1 日ごと |
-
-## 8. 認証、秘密情報、ログ
-
-- 人間のアクセスは Cloudflare Access で本人だけに許可する。
+- 本人画面は Cloudflare Access で本人だけに許可する。[健康ページの共有](operations.md#健康ページの共有) は専用の読み取り経路に限定する。
 - アプリ内の user table と role は作らない。
 - runner は Cloudflare Access の Service Auth 用資格情報を使う。
 - runner token の有効期限を health として表示する。
 - Slack、Chatwork、Talknote の資格情報は Mac の local secret store に保存する。
 - launchd は本人の user session で動く LaunchAgent とする。
-- connector の資格情報を Cloudflare Secrets、D1、公開設定へ保存しない。
+- Mac の CLI で連絡を取得するための資格情報は Cloudflare や公開設定に保存しない。Strava の認証は [接続設定](strava-integration.md#接続設定) に従う。
 - Worker log には本文・認証情報を出さず、ID、状態、時刻、HTTP メソッド、ルート定義、ステータス、処理時間を記録する。
 - API はリクエストごとに `request_id` を発行し、リクエストログと失敗ログで共有する。レスポンスの `X-Request-Id` にも返す。
 - API のリクエストログは正常・エラーとも応答確定時に 1 件。失敗ログは HTTP 4xx を `warn`、5xx を `error` として 1 件だけ追加する。業務エラーから HTTP ステータスへの対応は HTTP 層に置く。
@@ -480,70 +427,3 @@ Cloudflare Access の session が切れた場合、PWA の API request が JSON 
 - D1 schema から削除・訂正・派生レコードの追跡ができるようにする。
 - 派生レコードは元データと生成元 job を参照できるようにする。
 - 食事、体重、支出には、出来事の時刻 `occurred_at` と記録時刻 `recorded_at` を持たせる。
-
-## 11. MVP の実装順
-
-1. monorepo、Vite、React、TanStack Router、TanStack Query、Hono、Hono RPC、Zod、Drizzle の土台
-2. Workers Static Assets、Cloudflare Access、D1、`/api/v1`
-3. タスクの手入力と一覧
-4. モバイル Web からの食事写真・メモ、体重手入力
-5. 体重のグラフ
-6. local runner の登録、claim、fencing、heartbeat、job 状態表示
-7. Slack と Chatwork の取込と分類
-8. 会話ソースと一つの作業リポジトリの選択・記憶
-9. Orca 経由の agent 起動、明示的完了、`waiting_for_user`、状態監視
-10. GitHub Issue / Project 4 への一方向の任意昇格
-11. 収支、残高、純資産の取込とグラフ
-
-PWA の追加機能、複数リポジトリ UI、高度な provider 切り替え、Android native は MVP 後に実装する。Talknote と返信下書きは 2026-09-06 の追加要件として実装対象に含める。
-
-## 12. 実装中に実測して決めること
-
-設計を変えず、数値だけ実測して決める項目は次の通り。
-
-- runner の poll 間隔
-- lease の長さと heartbeat 間隔
-- schedule ごとの coalescing と deadline
-- Slack / Chatwork の 1 時間間隔が実用上十分か
-- Pixel 上の写真登録時間と操作数
-- Web Share Target の Pixel / Chrome / Google Photos での動作
-- offline outbox の欠損率
-- Cloudflare Access の再ログイン頻度
-- Workers の CPU time と request 数
-- D1 の read / write 数
-- R2 の写真容量
-- Mac の稼働率とスリープ頻度
-- launchd から local secret store と Orca CLI を安定して利用できるか
-- 金融データの最初の取込元とファイル形式
-- Talknote の認証維持と取得上限（`tn` の本人ブラウザセッションを使用）
-
-## 13. MVP の対象外
-
-- 他人向けアカウント
-- role と権限管理
-- SaaS 提供
-- Android native client
-- iOS native client
-- SSR
-- 任意 cron expression の editor
-- Cloudflare Queues、Workflows、Durable Objects を使った汎用 workflow engine
-- GitHub との双方向同期
-- agent session と worktree の自動削除
-- Orca 以外への暗黙的 fallback
-
-## 14. 設計レビュー
-
-- [Grok の設計レビュー](reviews/grok-design-review-2026-09-01.md)
-- [Claude Code / Fable の設計レビュー要約](reviews/claude-code-fable-summary-2026-09-01.md)
-
-### PR・Issue の本人確認待ち
-
-『仕事』に『自分の確認待ち』を追加する。本人の行動・対象・判断材料・情報の鮮度を表示し、元の GitHub で対応した後に対応済みを記録する。新規依頼は既存の Web Push で通知する。取得元は Orca の巡回を想定し、重複取り込み・観測更新・明示的な解消を受け付ける。既存の agent への質問・回答とは別に扱う。詳細は [表示の目的と取り込み仕様](work-confirmations.md) を参照する。
-
-### ごみ収集の管理・通知（2026-10-08 の追加要求）
-
-本人が指定した自治体のごみ収集日を、将来の予定連携・準備・通知を見越した設計で管理する。初回は徳島市の年度別公式資料に基づく。私生活の既存タスクと Web Push を共用し、予定の変更・中止と未送信通知の更新を連動させる。詳細な適用範囲、日程の出典、準備の保存、通知の期限・制約は [収集カレンダー](calendar.md) を参照する。本人の住所・建物名をリポジトリへ記録しない。
-
-### ホームの予定と準備（2026 年 10 月 9 日）
-
-本人の実装指示により、ホームに今日・明日の予定と必要な準備をまとめて表示する。予定の取り込みだけで全件を準備タスクにせず、必要な回へ準備を追加する。初回の表示対象はごみ収集とし、外部カレンダー同期は別途扱う。

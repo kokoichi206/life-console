@@ -2,6 +2,17 @@
 
 コマンドは [package.json](../package.json)、環境変数は [runner の設定例](../apps/runner/.env.example) と [API の環境変数定義](../apps/api/src/shared/environment.ts)、配置処理は [deploy workflow](../.github/workflows/deploy.yml) を参照します。ここでは、設定値だけでは分からない運用上の前提を扱います。
 
+## 更新が止まったとき
+
+| 画面で気づいたこと | 最初に確かめること | 次の操作 |
+| --- | --- | --- |
+| 複数の同期が進まない | 『同期・実行状況』で Mac の最終応答とジョブの状態を見る | 応答が途切れていれば [runner の接続](#mac-runner-の接続) を確認する。応答があれば対象のジョブと取得元を調べる |
+| あるサービスの連絡だけ届かない | [連絡の定期実行](#連絡の定期実行) で登録状態、次回予定、直近の結果を見る | 実行済みなら [Mac 側のアカウントと取得範囲](#外部サービスとファイル連携) を確認する |
+| 事業の数値更新が古い | 『事業』で該当行を開き、最終取得と集計期間を確認する | [取得範囲と入力元の確認方法](businesses.md#実績が更新されないとき) に沿って、同じ値を再取得したのか、新しい集計が届いていないのかを切り分ける |
+| 返信の送信結果が不明 | Slack や Chatwork の送信先で投稿の有無を確認する | [二重送信を防ぐ](architecture.md#返信の二重送信を防ぐ)ため、送信済みか分かるまで再送しない |
+
+API のエラーは、応答の `X-Request-Id` と [ログ](../apps/api/src/shared/request-logging.ts) の `request_id` を照合します。問い合わせや検証記録には会話本文や認証情報を含めません。
+
 ## 配置と認証
 
 `develop` は開発環境、`main` は本番環境に対応します。Worker・D1・R2・Access・Secrets を環境ごとに分け、本番データを開発環境へコピーしません。ローカル用の架空 seed は実データ用 D1 に適用しないでください。
@@ -22,9 +33,19 @@ migration 後に配置が失敗すると、適用済みの migration は残り�
 
 ## 依存関係の更新
 
+### pnpm と依存パッケージ
+
+- `packageManager` を変更したら `pnpm install` を実行し、pnpm 本体の固定情報を含む lockfile の差分もコミットします。
+- pnpm 12 の公開待機期間の検査は lockfile 内の依存にも適用されます。検査で止まった場合は、公開から 24 時間以上経過したバージョンで lockfile を再生成します。
+- [ビルドの許可設定](../pnpm-workspace.yaml) では、実行ファイルの準備に必要な esbuild と workerd を許可します。unrs-resolver は対象環境向けの依存に含まれるバイナリを使い、インストール時に追加取得しません。MSW の Service Worker は [Web 側で更新して Git に保存](../apps/web/README.md#storybook) します。
+
+### 更新候補と検証環境
+
 [Renovate の設定](../.github/renovate.json5)で、更新 PR の向き先を `develop` に固定する。通常の更新ブランチは日本時間の月曜 0:00〜4:00 に作成し、脆弱性アラートに基づく更新は通常のスケジュールを待たない。npm の workspace 依存は minor・patch 更新をまとめ、major 更新は個別に検証する。推奨 preset に含まれる、互換性上同時に更新するパッケージのグループは維持する。GitHub Actions、Terraform、Android の依存は、それぞれグループ化する。GitHub Actions の更新は、JDK など action の入力に指定する実行環境の更新とは分ける。
 
 Playwright は [pnpm の公開後の待機期間](https://pnpm.io/settings/dependency-resolution#minimumreleaseage) に合わせ、npm パッケージの公開から 1 日以上経過した版を候補にする。[Renovate が公開日時を取得できない MCR](https://docs.renovatebot.com/modules/datasource/docker/) のコンテナだけで更新が進まないように 2 件をまとめる。レビューでは Web の Playwright と CI イメージのバージョンが一致することを確認する。
+
+### GitHub Actions の固定と更新
 
 GitHub Actions のコミットは、[actions.lock](../.github/workflows/actions.lock)で推移的な依存関係まで固定する。ワークフローにはリリースタグを記述し、リポジトリ内の Terraform composite action は `$/` 参照で同じワークフローのコミットから実行する。別リポジトリの reusable workflow 呼び出しはロックファイルの対象外なので、完全な SHA に固定する。コンテナイメージも digest 固定を維持する。
 
@@ -33,6 +54,8 @@ GitHub Actions のコミットは、[actions.lock](../.github/workflows/actions.
 初回は `gh extension install github/gh-actions-lock --pin v0.4.1` で生成 CLI を準備する。ワークフローや action の `uses` を追加・変更・削除したら、リポジトリ直下で `gh actions-lock` を実行し、生成されたロックファイルとワークフローの差分を一緒にレビューする。新たなローカル composite action を `./` 参照で追加した場合は、`gh actions-lock --migrate-local-actions` で `$/` 参照へ移行する。ロックファイルは手動編集しない。ローカルでは `gh actions-lock --verify-local` で網羅性、`gh actions-lock --verify` で参照元の検証まで確認できる。後者は [workflow CI](../.github/workflows/ci-github-workflows.yml)でも実行する。
 
 Renovate は action の更新時にロックファイルも再生成する。[公式の対応説明](https://docs.renovatebot.com/modules/manager/github-actions/#github-actions-lockfile-actionslock)にあるとおり、この連携は実験的な扱いなので、更新 PR では両方の差分と検証結果を確認する。`commit` の変更は実行コードの変更、`owner_id` / `repo_id` の変更は参照先リポジトリの変更として確認する。移動したタグやブランチを更新する場合は、上流の履歴を確認したうえで `gh actions-lock --relock` を実行する。ロックファイルだけの変更も Android CI とデプロイの全工程を対象にする。
+
+### Renovate の運用
 
 自動マージと自動 rebase は無効。更新 PR は CI と差分を確認して手動でマージする。ベースブランチの変更を取り込む必要があるときは、Renovate の PR または Dependency Dashboard から rebase を要求する。Node.js を更新する場合は、次節の常駐 runner の切り替えも確認する。
 
@@ -70,7 +93,7 @@ runner は起動すると API を poll し、実際の同期や job を実行し
 
 Slack の検索結果で表示名が空の場合は、投稿者 ID を表示します。Calendar の空き時間は、gog が予定なしの `busy` 配列を省略する応答にも対応します。カレンダー単位の取得エラーは、予定なしとは扱いません。
 
-外部サービスで返信した後は、会話の下書きを再作成すると履歴と返信判定を更新できます。送信 job が `lost` になった場合は、再度送信する前に元のサービスで投稿の有無を確認します。
+外部サービスで返信した後は、会話の下書きを再作成すると履歴と返信判定を更新できます。
 
 Obsidian へ書き出す体重 CSV の列は `date,weight_kg,ma7_kg,window_samples,body_fat_percent`。体脂肪率は任意で、未記録は空欄。家計 CSV は [サンプル](../apps/runner/examples/finance.csv)、体重の Obsidian 連携は [書き出し設定](weight-obsidian-export.md) を参照します。実データ・資格情報・agent transcript はリポジトリへ含めず、設定例と検証資料には架空データを使います。
 

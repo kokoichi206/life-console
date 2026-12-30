@@ -4,38 +4,9 @@ Vite + React、TanStack Router / Query、Tailwind CSS、shadcn 形式の共通 U
 
 ## 配置
 
-```text
-src/
-  pages/
-    dashboard/
-    work/
-      TasksPage.tsx
-      TasksPage.stories.tsx
-      queries.ts
-      work-search.ts
-      work-search.test.ts
-      _components/              受信箱、返信案、タスク一覧
-    health/
-      HealthPage.tsx
-      HealthPage.test.tsx
-      HealthPage.stories.tsx
-      queries.ts
-      meal-photo.ts
-      _components/WeightTrendChart.tsx
-    finance/
-    operations/
-  features/
-    jobs/                       仕事と同期画面で使う実行状況
-    repositories/               複数ページで使うリポジトリ query
-    overview/                   ホームと同期画面で使う概要 query
-  components/                   複数ページで使う部品
-    ui/                         共通 UI と stories
-  env/                          公開環境変数の検証
-```
-
 ページ内だけで使う部品・query・テスト・stories は、そのページの隣に置きます。複数のページで実際に使うものだけ features / components へ移します。先に共通化用の空ディレクトリや再 export 専用ファイルは作りません。
 
-`router.tsx` は URL、遷移時の loader、共通レイアウトを担当します。各ページの queryKey は配置変更前と同じで、フィルター切り替えでもアプリ全体を再作成しません。
+[ルーター](src/router.tsx) は URL、遷移時の loader、共通レイアウトを担当します。たとえば事業一覧の検索条件とデータの取得方法は [ページ側](src/pages/businesses/queries.ts) に置いています。
 
 ## モバイルのセクション
 
@@ -62,7 +33,7 @@ Web の `build` は型チェック後に Vite を実行します。`router.test-
 
 ## 開発
 
-ルートから `pnpm dev` で Web と API を起動します。Web は 5173、API は 8788 です。公開環境変数は `.env.development` と `.env.production` の `VITE_APP_ENV`。追加する場合は `src/env` の Zod schema でも検証してください。
+初回は [ローカルで試す](../../docs/README.md#ローカルで試す) を参照してください。Web は 5173、API は 8788 です。公開環境変数は `.env.development` と `.env.production` の `VITE_APP_ENV`。追加する場合は `src/env` の Zod schema でも検証してください。
 
 ## Storybook
 
@@ -76,7 +47,9 @@ pnpm storybook:test
 
 CI はブラウザと OS 依存を含む [Playwright 公式コンテナ](https://playwright.dev/docs/docker)で同じ Chromium テストを実行し、ジョブ内で apt による追加インストールは行いません。[CI のイメージ](../../.github/workflows/ci.yml)は digest に固定し、npm の Playwright と同じバージョンに揃えます。[Renovate](../../.github/renovate.json5)では、このイメージと npm パッケージを同じ更新 PR に含めます。Node.js と pnpm はコンテナ内でもリポジトリの指定バージョンを使います。
 
-共通 UI、健康、仕事の受信箱、実行状況の stories を部品やページの隣に置いています。テーマの toolbar で light / dark を切り替えられます。空の状態、取得失敗、結果不明も確認できます。
+画面の確認では、利用者が何を見て、どの操作を選び、その結果をどこで確認するかを順にたどります。たとえば [事業一覧の stories](src/pages/businesses/BusinessesPage.stories.tsx) では、行を選んで判断材料を開き、指標の更新を依頼した後の表示まで確認します。
+
+テーマの toolbar で light / dark を切り替えられます。空の状態、取得失敗、結果不明も確認できます。
 
 Storybook では MSW が架空の応答を返します。未定義の API 操作は 501 とし、アプリ用の API proxy は無効にしています。会話、メール、体重などの実データや外部サービスの認証は使いません。生成された Service Worker は `.storybook/public` に置き、アプリの配信物には含めません。
 
